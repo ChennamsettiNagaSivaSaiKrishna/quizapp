@@ -16,6 +16,14 @@ export function codingRoutes(coding, proof) {
   router.get('/review', async (req, res) => res.json(await proof.list(String(req.query.view ?? 'waiting'))));
   router.get('/shots/:id', (req, res) => sendPicture(req, res, proof));
   router.get('/', async (req, res) => res.json(await coding.list()));
+  const topic = (req) => v.id(req.params.id, 'Topic');
+  router.post('/topics', async (req, res) => res.status(201).json(await coding.addTopic(req.user, req.body)));
+  router.patch('/topics/:id', async (req, res) => res.json(await coding.renameTopic(topic(req), req.body)));
+  router.delete('/topics/:id', async (req, res) => {
+    await coding.removeTopic(topic(req));
+    res.status(204).end();
+  });
+  router.post('/topics/:id/assign', async (req, res) => res.json(await coding.assignTopic(req.user, topic(req), req.body)));
   router.post('/problems', async (req, res) => res.status(201).json(await coding.add(req.user, req.body)));
   // Two hundred written problems are bigger than an ordinary request; parsed only after the role check.
   router.post('/problems/upload', express.json({ limit: '2mb' }), async (req, res) => res.json(await coding.upload(req.user, req.body)));

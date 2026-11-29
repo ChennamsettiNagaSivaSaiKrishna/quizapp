@@ -66,3 +66,9 @@
 /* Lead check and file upload. */
 .cd-checked { margin: 0; display: flex; gap: 6px; align-items: flex-start; font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--good), var(--ink) 30%) }
 .cd-checked svg { width: 15px; height: 15px; flex: none }
+
+/* A topic's name and what can be done with all of it. */
+.cd-topic-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between }
+.cd-topic-head > div:first-child { min-width: 0; overflow-wrap: anywhere }
+.cd-topic-head small { color: var(--mute); font-size: 12px }
+.panel.cd-topic { gap: 6px }

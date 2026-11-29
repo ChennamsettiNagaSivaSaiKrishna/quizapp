@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { API, api } from '../../api/client.js';
 import { Sheet, SheetActions } from '../../components/Sheet.jsx';
 import { ErrorNote, Field } from '../../components/ui.jsx';
+import { pressMain } from '../../lib/pressMain.js';
 
 export const FILE_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.pptx,.zip,.txt,.md,.csv';
 
@@ -77,7 +78,7 @@ export function Resources({ space, onSaved, onError }) {
         {shown.map((item) => {
           const Icon = item.pinned ? Pin : item.kind === 'link' ? Link2 : FileText;
           return (
-            <div key={item.id} className="tm-line tm-resource">
+            <div key={item.id} className="tm-line tm-resource" data-tap onClick={pressMain}>
               <Icon aria-hidden="true" />
               <div>
                 <strong>{item.title}</strong>
@@ -88,8 +89,8 @@ export function Resources({ space, onSaved, onError }) {
                 </small>
               </div>
               {item.kind === 'file'
-                ? <a className="btn btn-soft btn-sm" href={`${API}${base}/${item.id}/file`} download={item.fileName} aria-label={`Download ${item.title}`}><Download aria-hidden="true" />Download</a>
-                : <a className="btn btn-soft btn-sm" href={item.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.title}`}><ExternalLink aria-hidden="true" />Open</a>}
+                ? <a className="btn btn-soft btn-sm" data-main href={`${API}${base}/${item.id}/file`} download={item.fileName} aria-label={`Download ${item.title}`}><Download aria-hidden="true" />Download</a>
+                : <a className="btn btn-soft btn-sm" data-main href={item.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.title}`}><ExternalLink aria-hidden="true" />Open</a>}
               {space.you.manage && (
                 <button type="button" className="icon-btn" disabled={busy} onClick={() => run(`/${item.id}`, 'PATCH', { pinned: !item.pinned })} aria-label={`${item.pinned ? 'Unpin' : 'Pin'} ${item.title}`}>
                   {item.pinned ? <PinOff /> : <Pin />}

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { EmptyState, PageHeader } from '../../components/Page.jsx';
 import { ErrorNote, plural, useToast } from '../../components/ui.jsx';
+import { pressMain } from '../../lib/pressMain.js';
 import { shortDay, Tag } from '../teams/parts.jsx';
 import { Connect } from './Connect.jsx';
 import { OpenLink, StatusTag } from './parts.jsx';
@@ -18,7 +19,7 @@ const groupOf = (item) => (item.status === 'solved' ? 'solved' : item.status ===
 function Problem({ item, onShow }) {
   const canSend = !item.auto && item.status !== 'solved' && item.status !== 'waiting';
   return (
-    <div className="tm-line cd-mine">
+    <div className="tm-line cd-mine" data-tap onClick={pressMain}>
       <Code aria-hidden="true" />
       <div>
         <strong>{item.title}</strong>
@@ -29,18 +30,57 @@ function Problem({ item, onShow }) {
         {item.status === 'rejected' && item.reason && <small className="tm-blocked">Sent back: {item.reason}</small>}
       </div>
       <div className="tm-flags">
-        {item.status !== 'open' && <StatusTag status={item.status} stage={item.stage} />}
+        {item.isNew && <Tag kind="info">New</Tag>}
+        {item.status === 'solved' && <Tag kind="good" icon={Check}>Completed</Tag>}
+        {(item.status === 'waiting' || item.status === 'rejected') && <StatusTag status={item.status} stage={item.stage} />}
         {item.status === 'open' && <Tag icon={Star}>{item.xp} XP when {item.auto ? 'solved' : 'confirmed'}</Tag>}
         {item.status === 'solved' && item.earned > 0 && <Tag kind="info" icon={Star}>+{item.earned} XP</Tag>}
         {item.status === 'solved' && item.auto && !item.earned && <Tag>Solved before it was added, no XP</Tag>}
       </div>
       <div className="tm-actions">
-        {item.description && <button type="button" className="btn btn-soft btn-sm" onClick={() => onShow('read', item)} aria-label={`Read ${item.title}`}><BookOpen aria-hidden="true" />Read</button>}
-        <OpenLink item={item} />
+        {item.description && <button type="button" className="btn btn-soft btn-sm" data-main onClick={() => onShow('read', item)} aria-label={`Read ${item.title}`}><BookOpen aria-hidden="true" />Read</button>}
+        <OpenLink item={item} main={!item.description} />
         {canSend && <button type="button" className="btn btn-soft btn-sm" onClick={() => onShow('upload', item)} aria-label={`I solved ${item.title}`}><Upload aria-hidden="true" />I solved it</button>}
         {!item.auto && item.status === 'waiting' && <button type="button" className="btn btn-soft btn-sm" onClick={() => onShow('sent', item)} aria-label={`See what I sent for ${item.title}`}><Image aria-hidden="true" />See what I sent</button>}
       </div>
     </div>
+  );
+}
+
+/**
+ * The student's problems under their topics, oldest topic first and those with none last. A topic's
+ * count and badge are over everything the student has in it, whichever rows are being shown.
+ */
+function byTopic(items, shown) {
+  const topics = new Map();
+  for (const item of items) {
+    const key = item.topicId ?? 0;
+    if (!topics.has(key)) topics.set(key, { id: key, name: item.topic, all: [] });
+    topics.get(key).all.push(item);
+  }
+  return [...topics.values()]
+    .sort((a, b) => (a.id || Infinity) - (b.id || Infinity))
+    .map((topic) => ({ ...topic, rows: shown.filter((item) => (item.topicId ?? 0) === topic.id) }))
+    .filter((topic) => topic.rows.length);
+}
+
+function TopicPanel({ topic, only, onShow }) {
+  const done = topic.all.filter((item) => item.status === 'solved').length;
+  const fresh = topic.all.filter((item) => item.isNew).length;
+  // With no topics at all, the list is simply what was assigned.
+  const title = only ? 'Assigned to you' : topic.name ?? 'No topic';
+  return (
+    <section className="panel clay tm-panel cd-topic" aria-labelledby={`mine-${topic.id}`}>
+      <div className="cd-topic-head">
+        <div>
+          <h2 id={`mine-${topic.id}`}>{title}</h2>
+          {!only && <small>{done} of {topic.all.length} done</small>}
+        </div>
+        {!only && done === topic.all.length && <Tag kind="good" icon={Check}>Completed</Tag>}
+        {!only && done < topic.all.length && fresh > 0 && <Tag kind="info">{fresh} new</Tag>}
+      </div>
+      {topic.rows.map((item) => <Problem key={item.id} item={item} onShow={onShow} />)}
+    </section>
   );
 }
 
@@ -127,11 +167,8 @@ export function Practice() {
               <div className="chips-row" role="group" aria-label="Which problems">
                 {CHIPS.map(([id, label]) => <button key={id} type="button" className="fchip" aria-pressed={chip === id} onClick={() => setChip(id)}>{label}<b>{counts[id]}</b></button>)}
               </div>
-              <section className="panel clay tm-panel" aria-labelledby="mine-heading">
-                <h2 id="mine-heading">Assigned to you</h2>
-                {shown.map((item) => <Problem key={item.id} item={item} onShow={show} />)}
-                {!shown.length && <p className="ex-note">Nothing here.</p>}
-              </section>
+              {byTopic(items, shown).map((topic) => <TopicPanel key={topic.id} topic={topic} only={items.every((item) => !item.topicId)} onShow={show} />)}
+              {!shown.length && <p className="ex-note">Nothing here.</p>}
             </>
           )}
         </>

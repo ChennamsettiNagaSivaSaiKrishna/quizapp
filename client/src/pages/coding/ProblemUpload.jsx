@@ -1,6 +1,8 @@
-// Coding problems from a file.
+// Coding problems from a file, under a topic if one is chosen.
+import { useState } from 'react';
 import { RowUpload } from '../../components/RowUpload.jsx';
 import { downloadProblemTemplate, readProblemFile } from '../people/sheetFile.js';
+import { TopicChoice, topicBody } from './TopicChoice.jsx';
 
 const send = ({ row, url, title, description }) => ({ row, url, title, description });
 
@@ -9,7 +11,9 @@ const describe = (row, good) => ({
   detail: good ? `${good.site} · ${good.auto ? 'checked automatically' : 'screenshot'}, 15 XP` : row.url || row.description.slice(0, 80),
 });
 
-export function ProblemUpload({ onClose, onAdded }) {
+export function ProblemUpload({ topics, topic = '', onClose, onAdded }) {
+  const [topicId, setTopicId] = useState(topic);
+  const [give, setGive] = useState(true);
   return (
     <RowUpload
       title="Upload problems"
@@ -22,6 +26,8 @@ export function ProblemUpload({ onClose, onAdded }) {
       read={readProblemFile}
       template={downloadProblemTemplate}
       url="/coding/problems/upload"
+      extra={topicBody(topicId, give)}
+      controls={<TopicChoice topics={topics} topicId={topicId} onTopic={setTopicId} give={give} onGive={setGive} many />}
       send={send}
       describe={describe}
       onClose={onClose}

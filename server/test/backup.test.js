@@ -108,6 +108,8 @@ async function seed({ db, config }) {
 
   const problem = await run("INSERT INTO coding_problems (platform, problem_key, title, url, description, created_by) VALUES ('own', 'own:abc', 'Sum', NULL, ?, ?)", [TEXT, faculty]);
   await run('INSERT INTO team_topic_problems (topic_id, problem_id) VALUES (?, ?)', [topic, problem]);
+  const codingTopic = await run('INSERT INTO coding_topics (name, created_by) VALUES (?, ?)', [TEXT.slice(0, 30), faculty]);
+  await run('UPDATE coding_problems SET topic_id = ? WHERE id = ?', [codingTopic, problem]);
   await run("INSERT INTO coding_assignments (problem_id, user_id, assigned_by, via, due_on) VALUES (?, ?, ?, 'lead', '2026-12-01')", [problem, ravi, asha]);
   await run("INSERT INTO coding_solves (problem_id, user_id, status, note, sent_at, solved_at, decided_by, decided_at) VALUES (?, ?, 'solved', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, UTC_TIMESTAMP())", [problem, ravi, TEXT.slice(0, 200), faculty]);
   await run("INSERT INTO coding_awards (user_id, problem_key, xp) VALUES (?, 'own:abc', 15)", [ravi]);

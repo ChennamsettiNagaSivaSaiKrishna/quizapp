@@ -5,6 +5,7 @@ import { plural } from '../../components/ui.jsx';
 import { Bar, daysBetween, Flags, shortDay, STATUS, Tag } from './parts.jsx';
 import { moveAction } from './TaskSheet.jsx';
 import { UpdateForm } from './Updates.jsx';
+import { pressMain } from '../../lib/pressMain.js';
 
 const Stat = ({ label, children }) => <div className="rw-stat clay"><small>{label}</small>{children}</div>;
 const finished = (milestone) => milestone.total > 0 && milestone.done === milestone.total;
@@ -55,10 +56,10 @@ function MyTasks({ space, onOpen, onMove }) {
         const action = to && task.moves.includes(to) ? moveAction(task, to) : null;
         const Icon = action?.icon;
         return (
-          <div key={task.id} className="tm-line">
+          <div key={task.id} className="tm-line" data-tap onClick={pressMain}>
             {task.status === 'done' ? <CircleCheck className="done" aria-hidden="true" /> : <Circle aria-hidden="true" />}
             <div>
-              <button type="button" className="tm-link" onClick={() => onOpen(task.id)}>{task.title}</button>
+              <button type="button" className="tm-link" data-main onClick={() => onOpen(task.id)}>{task.title}</button>
               <small>
                 {task.status === 'done' ? 'Done' : task.overdue ? `Overdue since ${shortDay(task.due)}` : task.due ? `Due ${shortDay(task.due)}` : STATUS[task.status]}
                 {task.status === 'review' ? ' · waiting for review' : ''}

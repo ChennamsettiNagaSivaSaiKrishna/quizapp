@@ -10,6 +10,7 @@ import { when } from '../quizzes/format.js';
 import { Stats } from '../rewards/Stats.jsx';
 import { Unlock } from '../rewards/Unlock.jsx';
 import { timeLine } from './format.js';
+import { pressMain } from '../../lib/pressMain.js';
 
 const NEXT = 4;
 const RECENT = 3;
@@ -19,14 +20,14 @@ const urgency = (quiz) => (quiz.activeAttemptId ? 0 : quiz.closesAt ? new Date(q
 
 function NextLine({ quiz }) {
   return (
-    <div className="rw-line">
+    <div className="rw-line" data-tap onClick={pressMain}>
       <div>
         <strong>{quiz.title}</strong>
         <small>{quiz.activeAttemptId ? timeLine(quiz) : `Live · ${quiz.durationMin} min · ${timeLine(quiz)}`}</small>
       </div>
       {quiz.activeAttemptId
-        ? <Link className="btn btn-primary btn-sm clay" to={`/student/exam/${quiz.activeAttemptId}`} aria-label={`Resume ${quiz.title}`}><ArrowRight aria-hidden="true" />Resume</Link>
-        : <Link className="btn btn-soft btn-sm" to={`/student/quizzes/${quiz.id}`} aria-label={`Begin ${quiz.title}`}>Begin</Link>}
+        ? <Link className="btn btn-primary btn-sm clay" data-main to={`/student/exam/${quiz.activeAttemptId}`} aria-label={`Resume ${quiz.title}`}><ArrowRight aria-hidden="true" />Resume</Link>
+        : <Link className="btn btn-soft btn-sm" data-main to={`/student/quizzes/${quiz.id}`} aria-label={`Begin ${quiz.title}`}>Begin</Link>}
     </div>
   );
 }
@@ -65,9 +66,9 @@ export function Home() {
           <section className="panel neu" aria-labelledby="recent-heading">
             <h2 id="recent-heading">Recent scores</h2>
             {recent.map((quiz) => (
-              <div className="rw-line" key={quiz.id}>
+              <div className="rw-line" key={quiz.id} data-tap onClick={pressMain}>
                 <div><strong>{quiz.title}</strong><small>{when(quiz.lastSubmittedAt)}</small></div>
-                <Link className="rw-score" to={`/student/results/${quiz.best.attemptId}`} aria-label={`Result of ${quiz.title}: ${quiz.best.score} of ${quiz.best.total}`}>{quiz.best.score} / {quiz.best.total}</Link>
+                <Link className="rw-score" data-main to={`/student/results/${quiz.best.attemptId}`} aria-label={`Result of ${quiz.title}: ${quiz.best.score} of ${quiz.best.total}`}>{quiz.best.score} / {quiz.best.total}</Link>
               </div>
             ))}
             {!recent.length && <p className="ex-note">Your best score for each quiz shows here.</p>}

@@ -9,8 +9,9 @@ import { ErrorNote, plural, useDebounced } from './ui.jsx';
 /**
  * `read(file)` gives rows with a `row` number; `send` is what the server gets for one of them; `url` takes
  * { rows, dryRun, ...extra } and answers { created, ready, skipped }. `describe(row, ready)` names a row.
+ * `controls` are choices that go with the whole file, shown before and during the check.
  */
-export function RowUpload({ title, noun, columns, help, footnote, added: addedText, inputId, read, template, url, extra, send, describe, onClose, onAdded }) {
+export function RowUpload({ title, noun, columns, help, footnote, added: addedText, inputId, read, template, url, extra, controls = null, send, describe, onClose, onAdded }) {
   const [rows, setRows] = useState(null);
   const [fileName, setFileName] = useState('');
   const [checked, setChecked] = useState({ ready: [], skipped: [], for: '' });
@@ -74,6 +75,7 @@ export function RowUpload({ title, noun, columns, help, footnote, added: addedTe
     return (
       <Sheet title={title} onClose={onClose}>
         <div className="steps"><span className="on">1. Choose file</span><span>2. Check and add</span></div>
+        {controls}
         <div className="drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); open(e.dataTransfer.files[0]); }}>
           <FileSpreadsheet aria-hidden="true" />
           <strong>Drop an Excel or CSV file here</strong>
@@ -107,6 +109,7 @@ export function RowUpload({ title, noun, columns, help, footnote, added: addedTe
         <div className="count clay"><b>{list.length}</b>in the file</div>
       </div>
       <span className="eyebrow">{fileName} · {plural(list.length, 'row')}</span>
+      {controls}
       <ErrorNote>{error}</ErrorNote>
       <ul className="rows">
         {list.map((r) => {

@@ -5,6 +5,7 @@ import { api } from '../../api/client.js';
 import { Sheet, SheetActions } from '../../components/Sheet.jsx';
 import { ErrorNote, Field, plural } from '../../components/ui.jsx';
 import { Bar, shortDay, Tag } from './parts.jsx';
+import { pressMain } from '../../lib/pressMain.js';
 
 const MAX_LINKS = 5;
 const first = (name) => name.split(' ')[0];
@@ -212,10 +213,10 @@ export function Learn({ space, onSaved }) {
         <h2 id="topics-heading">Topics</h2>
         {!space.topics.length && <p className="ex-note">{space.you.manage ? 'Make a topic, add links and choose who learns it.' : 'No topics yet.'}</p>}
         {space.topics.map((topic) => (
-          <div key={topic.id} className="tm-line">
+          <div key={topic.id} className="tm-line" data-tap onClick={pressMain}>
             <BookOpen aria-hidden="true" />
             <div>
-              <button type="button" className="tm-link" onClick={() => setOpenId(topic.id)}>{topic.title}</button>
+              <button type="button" className="tm-link" data-main onClick={() => setOpenId(topic.id)}>{topic.title}</button>
               <small>
                 {[who(topic, members), topic.links.length ? plural(topic.links.length, 'link') : '', topic.problems.length ? plural(topic.problems.length, 'coding problem') : '', topic.due ?`due ${shortDay(topic.due)}` : '', topic.mine ? (topic.iLearnt ? 'you learnt it' : 'yours to learn') : '']
                   .filter(Boolean).join(' · ')}

@@ -123,4 +123,14 @@ export async function codingDemo(db, timeZone, fileDir) {
   await proof('own', aditi, [OTHER.slice(1)], null, riya);
   const [award] = await db.execute('INSERT IGNORE INTO coding_awards (user_id, problem_key, xp, awarded_at) VALUES (?, ?, ?, ?)', [aditi, WRITTEN.key, CODING_XP, ago(0)]);
   if (award.affectedRows) await db.execute('INSERT INTO user_xp (user_id, xp) VALUES (?, ?) ON DUPLICATE KEY UPDATE xp = xp + ?', [aditi, CODING_XP, CODING_XP]);
+
+  // Two topics, so the lists show grouped.
+  for (const [topic, names] of [['If statement', ['own', 'two', 'sql']], ['Loops', ['melon', 'words']]]) {
+    await db.execute('INSERT IGNORE INTO coding_topics (name, created_by) VALUES (?, ?)', [topic, faculty]);
+    await db.execute(`UPDATE coding_problems SET topic_id = (SELECT id FROM coding_topics WHERE name = ?) WHERE id IN (${names.map(() => '?').join(', ')})`,
+      [topic, ...names.map((name) => made[name])]);
+  }
+  // Riya has finished one loop problem; only the other still counts as new.
+  await solved('melon', riya, 3);
+  await db.execute('UPDATE coding_assignments SET created_at = ? WHERE user_id = ? AND problem_id <> ?', [ago(10), riya, made.words]);
 }

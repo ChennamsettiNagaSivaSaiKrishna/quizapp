@@ -2466,6 +2466,120 @@ await check('faculty add team tasks from a file, from the Teams page and inside 
   await done(lead);
 });
 
+await check('faculty keep problems under a topic: upload, assign all, add one later, move and delete', async () => {
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/coding`);
+  await page.getByRole('button', { name: 'New topic' }).click();
+  await sheet(page).getByRole('button', { name: 'Create topic' }).click();
+  await sheet(page).getByText('Give the topic a name').waitFor();
+  await sheet(page).getByLabel('Topic name').fill('If statement');
+  await sheet(page).getByRole('button', { name: 'Create topic' }).click();
+  const topic = page.locator('.cd-topic', { has: page.getByRole('heading', { name: 'If statement' }) });
+  await topic.getByText('No problems yet').waitFor();
+  assert.equal(await topic.getByRole('button', { name: 'Assign all of If statement' }).isDisabled(), true);
+
+  await topic.getByRole('button', { name: 'Upload problems to If statement' }).click();
+  const csv = ['Title,Description', 'Positive or negative,Read a number.', 'Pass or fail,Read a mark.'].join('\n');
+  await sheet(page).locator('#problem-file').setInputFiles({ name: 'if.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await sheet(page).getByRole('button', { name: 'Add 2 problems' }).click();
+  await sheet(page).getByRole('button', { name: 'Finish' }).click();
+  await topic.getByText('2 problems · not assigned yet').waitFor();
+
+  await topic.getByRole('button', { name: 'Assign all of If statement' }).click();
+  await sheet(page).getByLabel('One team').check();
+  await sheet(page).getByRole('combobox', { name: 'Team' }).selectOption({ label: 'Falcons' });
+  await sheet(page).getByRole('button', { name: 'Assign', exact: true }).click();
+  await topic.getByText('2 problems · 0 of 4 solved').waitFor();
+
+  await topic.getByRole('button', { name: 'Add a problem to If statement' }).click();
+  assert.equal(await sheet(page).getByLabel(/Also give it to the 2 students who have this topic/).isChecked(), true);
+  await sheet(page).getByRole('tab', { name: 'Write my own' }).click();
+  await sheet(page).getByLabel('Title').fill('Largest of two');
+  await sheet(page).getByLabel('Problem', { exact: true }).fill('Read two numbers.');
+  await inside(sheet(page).locator('.sheet-body'), 'add to a topic');
+  await shot(page, 'topic-add');
+  await sheet(page).getByRole('button', { name: 'Add to my list' }).click();
+  await topic.getByText('3 problems · 0 of 6 solved').waitFor();
+  await overflow(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await overflow(page);
+  await shot(page, 'topics-faculty-320');
+  await page.setViewportSize({ width: 375, height: 860 });
+
+  // Tapping anywhere on a row opens the problem; its Assign button still only assigns.
+  const row = topic.locator('.cd-problem', { hasText: 'Pass or fail' });
+  await row.locator('small').first().click();
+  await sheet(page).getByRole('button', { name: 'Save changes' }).waitFor();
+  assert.equal(await sheet(page).count(), 1);
+  await sheet(page).getByRole('combobox', { name: 'Topic' }).selectOption('');
+  await sheet(page).getByRole('button', { name: 'Save changes' }).click();
+  await until('the problem to move', async () => (await db.query("SELECT topic_id AS t FROM coding_problems WHERE title = 'Pass or fail'"))[0][0].t === null);
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  await row.waitFor({ state: 'detached' });
+  await topic.locator('.cd-problem', { hasText: 'Largest of two' }).getByRole('button', { name: 'Assign Largest of two' }).click();
+  await sheet(page).getByRole('heading', { name: 'Assign Largest of two' }).waitFor();
+  assert.equal(await sheet(page).count(), 1);
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  await done(page);
+});
+
+await check('a student sees problems by topic, with New and Completed; a tap opens one', async () => {
+  const id = await userId('TMB001');
+  await db.query("INSERT INTO coding_solves (problem_id, user_id, status, solved_at) SELECT id, ?, 'solved', UTC_TIMESTAMP() FROM coding_problems WHERE title = 'Positive or negative'", [id]);
+  const student = await asStudent('TMB001', 320);
+  await student.goto(`${origin}/student/coding`);
+  const topic = student.locator('.cd-topic', { has: student.getByRole('heading', { name: 'If statement' }) });
+  await topic.getByText('1 of 2 done').waitFor();
+  await topic.getByText('1 new').waitFor();
+  await topic.locator('.cd-mine', { hasText: 'Positive or negative' }).getByText('Completed').waitFor();
+  await topic.locator('.cd-mine', { hasText: 'Largest of two' }).getByText('New', { exact: true }).waitFor();
+  await student.getByRole('heading', { name: 'No topic' }).waitFor();
+  await overflow(student);
+  await shot(student, 'topics-student-320');
+  await topic.locator('.cd-mine', { hasText: 'Largest of two' }).locator('small').first().click();
+  await sheet(student).getByText('Read two numbers.').waitFor();
+  await sheet(student).getByRole('button', { name: 'Close' }).click();
+
+  await db.query("INSERT INTO coding_solves (problem_id, user_id, status, solved_at) SELECT id, ?, 'solved', UTC_TIMESTAMP() FROM coding_problems WHERE title = 'Largest of two'", [id]);
+  await student.reload();
+  await topic.locator('.cd-topic-head').getByText('Completed').waitFor();
+  await done(student);
+
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/coding`);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'More for the topic If statement' }).click();
+  await page.getByRole('menuitem', { name: 'Delete topic' }).click();
+  await page.getByRole('heading', { name: 'Your problems' }).waitFor();
+  assert.equal((await db.query("SELECT COUNT(*) AS n FROM coding_problems WHERE title IN ('Positive or negative', 'Pass or fail', 'Largest of two')"))[0][0].n, 3);
+  await done(page);
+});
+
+await check('tapping a quiz card opens it, for faculty and for students', async () => {
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/quizzes`);
+  const card = page.locator('article.quiz').first();
+  await card.locator('.facts-row').click();
+  await page.waitForURL(/\/faculty\/quizzes\/\d+$/);
+  // A button inside the card keeps doing its own thing.
+  await page.goto(`${origin}/faculty/quizzes`);
+  await card.getByRole('button', { name: /^More actions/ }).click();
+  await page.getByRole('menuitem', { name: 'Edit settings' }).click();
+  await sheet(page).waitFor();
+  assert.match(page.url(), /\/faculty\/quizzes$/);
+  await done(page);
+
+  const student = await asStudent('22CS080', 375);
+  await student.goto(`${origin}/student`);
+  await student.locator('.rw-line', { has: student.locator('.rw-score') }).first().locator('small').click();
+  await student.waitForURL(/\/student\/results\/\d+$/);
+  await student.goto(`${origin}/student/quizzes`);
+  await student.getByRole('button', { name: /^Done/ }).click();
+  await student.locator('article.quiz').first().locator('.facts-row').click();
+  await student.waitForURL(/\/student\/results\/\d+$/);
+  await done(student);
+});
+
 // Last, as it replaces everything and signs everyone out.
 await check('faculty download a backup, lose data, and get all of it back from the file', async () => {
   const counts = async () => {

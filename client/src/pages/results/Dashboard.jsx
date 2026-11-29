@@ -10,6 +10,8 @@ import { QuizCard } from '../quizzes/QuizCard.jsx';
 import { useQuizActions } from '../quizzes/useQuizActions.jsx';
 import { percent } from './format.js';
 import { ResultsButton } from './ResultsButton.jsx';
+import { pressMain } from '../../lib/pressMain.js';
+import { Link } from 'react-router-dom';
 
 export function Dashboard() {
   const [data, setData] = useState(null);
@@ -58,9 +60,9 @@ export function Dashboard() {
           <h2 id="closed-lately">Recently closed</h2>
           <ul className="fc-closed neu">
             {closed.map((quiz) => (
-              <li key={quiz.id}>
+              <li key={quiz.id} data-tap onClick={pressMain}>
                 <div className="grow">
-                  <strong>{quiz.title}</strong>
+                  <strong><Link className="tap-title" data-main to={`/faculty/quizzes/${quiz.id}`}>{quiz.title}</Link></strong>
                   <small>{[quiz.subject, quiz.closesAt ? `closed ${when(quiz.closesAt)}` : 'closed'].filter(Boolean).join(' · ')}</small>
                 </div>
                 <span className="num-col">{quiz.counts.submitted} of {quiz.counts.eligible}<small>submitted</small></span>

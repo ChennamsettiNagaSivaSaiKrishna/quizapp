@@ -466,6 +466,66 @@ describe('screenshot proof', () => {
     for (const problem of list.slice(0, 3)) await remove(faculty, `/api/coding/problems/${problem.id}`);
   });
 
+  test('problems are kept under topics; new ones reach those who have the topic', async () => {
+    const make = async (body) => {
+      const res = await post(faculty, '/api/coding/problems', body);
+      assert.equal(res.status, 201, res.text);
+      return res.body;
+    };
+    assert.equal((await post(agents.STU001, '/api/coding/topics', { name: 'Loops' })).status, 403);
+    assert.equal((await post(faculty, '/api/coding/topics', { name: '  ' })).status, 400);
+    const loops = (await post(faculty, '/api/coding/topics', { name: 'Loops' })).body;
+    assert.equal((await post(faculty, '/api/coding/topics', { name: 'loops' })).status, 409);
+    assert.equal((await post(faculty, `/api/coding/topics/${loops.id}/assign`, { to: 'everyone' })).status, 400, 'nothing in it yet');
+    assert.equal((await post(faculty, '/api/coding/problems', { title: 'x', description: 'y', topicId: 999999 })).status, 400);
+
+    const first = await make({ title: 'Count to ten', description: 'Print 1 to 10.', topicId: loops.id });
+    assert.deepEqual([first.topic, first.topicId, first.given], ['Loops', loops.id, 0]);
+    const given = (await post(faculty, `/api/coding/topics/${loops.id}/assign`, { to: 'students', studentIds: [ids.STU002, ids.STU003] })).body;
+    assert.deepEqual(given, { added: 2, students: 2, problems: 1 });
+    assert.equal((await post(agents.STU001, `/api/coding/topics/${loops.id}/assign`, { to: 'everyone' })).status, 403);
+
+    // Added later: only with the box ticked does it reach those who have the topic.
+    const quiet = await make({ title: 'Sum to ten', description: 'Add 1 to 10.', topicId: loops.id, giveToTopic: false });
+    const shared = await make({ title: 'Even numbers', description: 'Print even numbers.', topicId: loops.id, giveToTopic: true });
+    assert.deepEqual([quiet.given, shared.given], [0, 2]);
+    const mine = (await practice('STU002')).items;
+    const row = mine.find((r) => r.id === shared.id);
+    assert.deepEqual([row.topic, row.isNew, row.from], ['Loops', true, 'Test FAC001']);
+    assert.equal(mine.some((r) => r.id === quiet.id), false);
+    assert.equal((await practice('STU004')).items.some((r) => r.id === shared.id), false);
+
+    // No longer new once something is sent, or after a week.
+    assert.equal((await send('STU002', shared.id, { pictures: [png('even')] })).status, 200);
+    assert.equal(item(await practice('STU002'), shared.id).isNew, false);
+    await db.execute('UPDATE coding_assignments SET created_at = UTC_TIMESTAMP() - INTERVAL 8 DAY WHERE problem_id = ?', [first.id]);
+    assert.equal(item(await practice('STU002'), first.id).isNew, false);
+
+    const rows = [{ row: 2, title: 'From file', description: 'Do it' }, { row: 3, title: 'Count to ten', description: 'again' }];
+    const checked = (await post(faculty, '/api/coding/problems/upload', { rows, topicId: loops.id, giveToTopic: true, dryRun: true })).body;
+    assert.match(checked.skipped[0].reason, /Open it there to move it/);
+    assert.equal((await post(faculty, '/api/coding/problems/upload', { rows, topicId: loops.id, giveToTopic: true })).body.created, 1);
+    const list = (await faculty.get('/api/coding')).body;
+    assert.deepEqual(list.topics, [{ id: loops.id, name: 'Loops', students: 2 }]);
+    const uploaded = list.problems.find((p) => p.title === 'From file');
+    assert.deepEqual([uploaded.topicId, uploaded.assigned, uploaded.assignedTo], [loops.id, 2, 'assigned to students of its topic']);
+
+    // Moving, renaming and removing.
+    assert.equal((await patch(faculty, `/api/coding/problems/${quiet.id}`, { title: 'Sum to ten', topicId: null })).body.topicId, null);
+    assert.equal((await patch(faculty, `/api/coding/problems/${quiet.id}`, { title: 'Sum to ten' })).body.topicId, null, 'left as it is');
+    assert.equal((await patch(faculty, `/api/coding/problems/${quiet.id}`, { title: 'Sum to ten', topicId: loops.id })).body.topic, 'Loops');
+    assert.equal((await patch(faculty, `/api/coding/topics/${loops.id}`, { name: 'For loops' })).body.name, 'For loops');
+    assert.equal((await remove(agents.STU001, `/api/coding/topics/${loops.id}`)).status, 403);
+    assert.equal((await remove(faculty, `/api/coding/topics/${loops.id}`)).status, 204);
+    assert.equal((await remove(faculty, `/api/coding/topics/${loops.id}`)).status, 404);
+    const after = item(await practice('STU002'), first.id);
+    assert.deepEqual([after.topicId, after.topic, after.status], [null, null, 'open'], 'the problem stays with the student');
+    for (const problem of (await faculty.get('/api/coding')).body.problems.filter((p) => ['Count to ten', 'Sum to ten', 'Even numbers', 'From file'].includes(p.title))) {
+      await remove(faculty, `/api/coding/problems/${problem.id}`);
+    }
+    await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
+  });
+
   test('a written problem has a description and no link', async () => {
     assert.equal((await post(faculty, '/api/coding/problems', { title: 'Even or odd' })).status, 400);
     assert.equal((await post(faculty, '/api/coding/problems', { description: 'Print it' })).status, 400);

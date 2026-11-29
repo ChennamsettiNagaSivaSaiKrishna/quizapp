@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { EmptyState, PageHeader } from '../../components/Page.jsx';
 import { ErrorNote, plural } from '../../components/ui.jsx';
+import { pressMain } from '../../lib/pressMain.js';
 import { QuizRanking } from '../rewards/QuizRanking.jsx';
 import { REPORT_LATER, timeLine } from './format.js';
 import { ReportButton } from './ReportButton.jsx';
@@ -25,9 +26,11 @@ function Card({ quiz, onError, onRanking }) {
   const tag = TAGS[quiz.group];
   const LineIcon = quiz.activeAttemptId ? Timer : quiz.group === 'done' ? CircleCheck : quiz.closesAt || quiz.group === 'upcoming' ? Clock : CalendarDays;
   const left = quiz.attemptsAllowed - quiz.attemptsUsed;
+  // Tapping the card: resume, else start a first attempt, else see the result, else take it again.
+  const result = quiz.lastAttemptId && !quiz.activeAttemptId;
 
   return (
-    <article className="quiz clay">
+    <article className="quiz clay" data-tap onClick={pressMain}>
       <div className="quiz-top">
         {live
           ? <span className="ex-sticker clay"><i />LIVE NOW</span>
@@ -52,19 +55,19 @@ function Card({ quiz, onError, onRanking }) {
       {quiz.group === 'done' && quiz.report === 'later' && <p className="ex-note">{REPORT_LATER}</p>}
       <div className="quiz-actions">
         {quiz.activeAttemptId && (
-          <Link className="btn btn-primary btn-sm clay" to={`/student/exam/${quiz.activeAttemptId}`}><Play aria-hidden="true" />Resume exam</Link>
+          <Link className="btn btn-primary btn-sm clay" data-main to={`/student/exam/${quiz.activeAttemptId}`}><Play aria-hidden="true" />Resume exam</Link>
         )}
         {quiz.canStart && quiz.attemptsUsed === 0 && (
-          <Link className="btn btn-primary btn-sm clay" to={`/student/quizzes/${quiz.id}`}>
+          <Link className="btn btn-primary btn-sm clay" data-main to={`/student/quizzes/${quiz.id}`}>
             {quiz.proctored === 'off' ? <Play aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
             {quiz.proctored === 'off' ? 'Start quiz' : 'Begin proctored exam'}
           </Link>
         )}
         {quiz.canStart && quiz.attemptsUsed > 0 && (
-          <Link className="btn btn-soft btn-sm" to={`/student/quizzes/${quiz.id}`}><RotateCcw aria-hidden="true" />Take again ({left} left)</Link>
+          <Link className="btn btn-soft btn-sm" data-main={!result || undefined} to={`/student/quizzes/${quiz.id}`}><RotateCcw aria-hidden="true" />Take again ({left} left)</Link>
         )}
-        {quiz.lastAttemptId && !quiz.activeAttemptId && (
-          <Link className="btn btn-soft btn-sm" to={`/student/results/${quiz.lastAttemptId}`}><ChartNoAxesColumn aria-hidden="true" />View result</Link>
+        {result && (
+          <Link className="btn btn-soft btn-sm" data-main to={`/student/results/${quiz.lastAttemptId}`}><ChartNoAxesColumn aria-hidden="true" />View result</Link>
         )}
         {quiz.report === 'ready' && quiz.best && <ReportButton attemptId={quiz.best.attemptId} title={quiz.title} onError={onError} />}
         {quiz.ranking && (

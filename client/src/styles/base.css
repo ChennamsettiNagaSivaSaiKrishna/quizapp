@@ -43,3 +43,9 @@ img, svg { display: block }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important }
 }
+
+/* A card that opens when tapped anywhere (see lib/pressMain.js). */
+[data-tap]:has([data-main]) { cursor: pointer }
+[data-tap]:has([data-main]):hover { background-image: linear-gradient(color-mix(in srgb, var(--acc) 6%, transparent), color-mix(in srgb, var(--acc) 6%, transparent)) }
+.tap-title { color: inherit; text-decoration: none }
+.tap-title:hover { text-decoration: underline }

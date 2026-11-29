@@ -8,12 +8,49 @@ import { sectionLabel, useSections } from '../classes/sections.js';
 import { StudentPicker } from '../quizzes/StudentPicker.jsx';
 import { Tag } from '../teams/parts.jsx';
 import { OpenLink, siteLine, StatusTag } from './parts.jsx';
+import { TopicChoice, topicBody } from './TopicChoice.jsx';
 
 /** A hint while typing; the server decides what the link really is. */
 const looksCodeforces = (url) => /^(https?:\/\/)?(www\.|mirror\.|m[123]\.)?codeforces\.com\/(problemset\/problem|contest|gym)\//i.test(url.trim());
 
-export function AddProblem({ onClose, onAdded }) {
+/** Names a new topic, or renames one. */
+export function TopicName({ topic, onClose, onSaved }) {
+  const [name, setName] = useState(topic?.name ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (!name.trim()) return setError('Give the topic a name');
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await api(topic ? `/coding/topics/${topic.id}` : '/coding/topics', { method: topic ? 'PATCH' : 'POST', body: { name } });
+      onSaved(topic ? `Renamed to ${saved.name}` : `Made the topic ${saved.name}`);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+    return undefined;
+  };
+
+  return (
+    <Sheet title={topic ? 'Rename topic' : 'New topic'} onClose={onClose} busy={busy}>
+      <form className="form" onSubmit={save} noValidate>
+        <Field label="Topic name"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="If statement" autoFocus /></Field>
+        <ErrorNote>{error}</ErrorNote>
+        <SheetActions onCancel={onClose} busy={busy}>
+          <button type="submit" className="btn btn-primary clay" disabled={busy}>{topic ? 'Save' : 'Create topic'}</button>
+        </SheetActions>
+      </form>
+    </Sheet>
+  );
+}
+
+export function AddProblem({ topics, topic = '', onClose, onAdded }) {
   const [kind, setKind] = useState('link');
+  const [topicId, setTopicId] = useState(topic);
+  const [give, setGive] = useState(true);
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -29,7 +66,7 @@ export function AddProblem({ onClose, onAdded }) {
     setBusy(true);
     setError('');
     try {
-      onAdded(await api('/coding/problems', { method: 'POST', body: { url: own ? '' : url, title, description: text } }));
+      onAdded(await api('/coding/problems', { method: 'POST', body: { url: own ? '' : url, title, description: text, ...topicBody(topicId, give) } }));
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -44,6 +81,7 @@ export function AddProblem({ onClose, onAdded }) {
           <button type="button" role="tab" aria-selected={!own} onClick={() => { setKind('link'); setError(''); }}>From a link</button>
           <button type="button" role="tab" aria-selected={own} onClick={() => { setKind('own'); setError(''); }}>Write my own</button>
         </div>
+        <TopicChoice topics={topics} topicId={topicId} onTopic={setTopicId} give={give} onGive={setGive} />
         {!own && <Field label="Problem link"><input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" maxLength={500} placeholder="leetcode.com/problems/two-sum" /></Field>}
         {!own && url.trim() && (
           <div className="tm-flags">
@@ -67,7 +105,7 @@ export function AddProblem({ onClose, onAdded }) {
 
 const WHO = [['everyone', 'Everyone'], ['year', 'One year'], ['section', 'One section'], ['team', 'One team'], ['students', 'Chosen students']];
 
-export function AssignProblem({ problem, onClose, onDone }) {
+export function AssignProblem({ problem, topic, onClose, onDone }) {
   const [to, setTo] = useState('everyone');
   const [year, setYear] = useState('');
   const [teamId, setTeamId] = useState('');
@@ -93,8 +131,13 @@ export function AssignProblem({ problem, onClose, onDone }) {
     setError('');
     try {
       const body = { to, due, ...(to === 'year' ? { year } : {}), ...(to === 'section' ? { sectionId } : {}), ...(to === 'team' ? { teamId } : {}), ...(to === 'students' ? { studentIds } : {}) };
-      const result = await api(`/coding/problems/${problem.id}/assign`, { method: 'POST', body });
-      onDone(result.added ? `Assigned to ${plural(result.added, 'more student')}` : 'They already have it');
+      if (topic) {
+        const result = await api(`/coding/topics/${topic.id}/assign`, { method: 'POST', body });
+        onDone(result.added ? `Gave ${plural(result.problems, 'problem')} to ${plural(result.students, 'student')}` : 'They already have them');
+      } else {
+        const result = await api(`/coding/problems/${problem.id}/assign`, { method: 'POST', body });
+        onDone(result.added ? `Assigned to ${plural(result.added, 'more student')}` : 'They already have it');
+      }
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -103,7 +146,7 @@ export function AssignProblem({ problem, onClose, onDone }) {
   };
 
   return (
-    <Sheet title={`Assign ${problem.title}`} onClose={onClose} busy={busy}>
+    <Sheet title={topic ? `Assign all of ${topic.name}` : `Assign ${problem.title}`} onClose={onClose} busy={busy}>
       <form className="form" onSubmit={save} noValidate>
         <fieldset className="tm-pickers">
           <legend>Who gets it</legend>
@@ -145,8 +188,9 @@ export function AssignProblem({ problem, onClose, onDone }) {
   );
 }
 
-export function ProblemSheet({ problemId, onClose, onChanged }) {
+export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
   const [data, setData] = useState(null);
+  const [topicId, setTopicId] = useState('');
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -154,7 +198,9 @@ export function ProblemSheet({ problemId, onClose, onChanged }) {
   const base = `/coding/problems/${problemId}`;
 
   useEffect(() => {
-    api(base).then((next) => { setData(next); setTitle(next.problem.title); setText(next.problem.description ?? ''); }).catch((err) => setError(err.message));
+    api(base)
+      .then((next) => { setData(next); setTitle(next.problem.title); setText(next.problem.description ?? ''); setTopicId(String(next.problem.topicId ?? '')); })
+      .catch((err) => setError(err.message));
   }, [base]);
 
   const run = async (work) => {
@@ -171,7 +217,7 @@ export function ProblemSheet({ problemId, onClose, onChanged }) {
   const change = (event) => {
     event.preventDefault();
     run(async () => {
-      const problem = await api(base, { method: 'PATCH', body: { title, description: text } });
+      const problem = await api(base, { method: 'PATCH', body: { title, description: text, topicId: topicId || null } });
       setData((now) => ({ ...now, problem }));
       setTitle(problem.title);
       setText(problem.description ?? '');
@@ -203,7 +249,15 @@ export function ProblemSheet({ problemId, onClose, onChanged }) {
               {data.problem.written ? 'Problem' : 'Description (optional)'}
               <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={data.problem.written ? 7 : 3} />
             </label>
-            <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? ''))}>Save changes</button>
+            {topics.length > 0 && (
+              <Field label="Topic">
+                <select value={topicId} onChange={(e) => setTopicId(e.target.value)}>
+                  <option value="">No topic</option>
+                  {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
+                </select>
+              </Field>
+            )}
+            <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? '') && topicId === String(data.problem.topicId ?? ''))}>Save changes</button>
           </form>
           <h3 className="tm-sub">{plural(data.students.length, 'student')} have it</h3>
           <ul className="tm-thread">

@@ -3,6 +3,7 @@ import { CircleHelp, Clock, Eye, List, Repeat, RotateCcw, Send, Settings2, Shiel
 import { Link } from 'react-router-dom';
 import { RowMenu } from '../../components/Menu.jsx';
 import { plural } from '../../components/ui.jsx';
+import { pressMain } from '../../lib/pressMain.js';
 import { HeadCounts } from '../results/HeadCounts.jsx';
 import { ResultsButton } from '../results/ResultsButton.jsx';
 import { audienceText, PROCTOR_TEXT, STATUS_TEXT, whenLine } from './format.js';
@@ -22,12 +23,12 @@ export function QuizCard({ quiz, actions, compact = false }) {
   ];
 
   return (
-    <article className="quiz clay">
+    <article className="quiz clay" data-tap onClick={deleted ? undefined : pressMain}>
       <div className="quiz-top">
         <span className={`badge st-${deleted ? 'closed' : quiz.status}`}><i />{deleted ? 'Deleted' : STATUS_TEXT[quiz.status]}</span>
         <span className="subject">{quiz.subject || 'No subject'}</span>
       </div>
-      <h2>{quiz.title}</h2>
+      <h2>{deleted ? quiz.title : <Link className="tap-title" data-main to={`/faculty/quizzes/${quiz.id}`}>{quiz.title}</Link>}</h2>
       {!compact && (
         <ul className="facts-row">
           <li><Clock aria-hidden="true" />{quiz.durationMin} min</li>

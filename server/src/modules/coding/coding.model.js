@@ -2,13 +2,60 @@
 import { marks } from '../../lib/sql.js';
 import { WITH_LEAD } from './stage.js';
 
-const PROBLEM = 'p.id, p.platform, p.problem_key AS problemKey, p.title, p.url, p.description, p.created_at AS createdAt';
+const PROBLEM = `p.id, p.platform, p.problem_key AS problemKey, p.title, p.url, p.description, p.created_at AS createdAt,
+  p.topic_id AS topicId, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic`;
 const LIVE_STUDENT = "u.role = 'student' AND u.deleted_at IS NULL AND u.active = 1";
 const SOLVE = 's.status, s.proof_url AS proofUrl, s.note, s.reason, s.solved_at AS solvedAt, s.sent_at AS sentAt';
 const DUE = "DATE_FORMAT(a.due_on, '%Y-%m-%d') AS due";
 
 export function codingModel(db) {
   return {
+    /* ---------- Topics ---------- */
+    /** Oldest first, each with how many current students have something from it. */
+    async topics() {
+      const [rows] = await db.query(
+        `SELECT t.id, t.name,
+                (SELECT COUNT(DISTINCT a.user_id) FROM coding_assignments a JOIN coding_problems p ON p.id = a.problem_id
+                   JOIN users u ON u.id = a.user_id WHERE p.topic_id = t.id AND ${LIVE_STUDENT}) AS students
+           FROM coding_topics t ORDER BY t.id`,
+      );
+      return rows.map((row) => ({ ...row, students: Number(row.students) }));
+    },
+
+    async topic(topicId) {
+      const [[row]] = await db.execute('SELECT id, name FROM coding_topics WHERE id = ?', [topicId]);
+      return row ?? null;
+    },
+
+    async insertTopic(name, userId) {
+      const [result] = await db.execute('INSERT INTO coding_topics (name, created_by) VALUES (?, ?)', [name, userId]);
+      return result.insertId;
+    },
+
+    async renameTopic(topicId, name) {
+      await db.execute('UPDATE coding_topics SET name = ? WHERE id = ?', [name, topicId]);
+    },
+
+    async removeTopic(topicId) {
+      const [result] = await db.execute('DELETE FROM coding_topics WHERE id = ?', [topicId]);
+      return result.affectedRows > 0;
+    },
+
+    /** Current students who have at least one problem of this topic. */
+    async topicStudents(topicId) {
+      const [rows] = await db.execute(
+        `SELECT DISTINCT a.user_id AS userId FROM coding_assignments a JOIN coding_problems p ON p.id = a.problem_id
+           JOIN users u ON u.id = a.user_id WHERE p.topic_id = ? AND ${LIVE_STUDENT}`,
+        [topicId],
+      );
+      return rows.map((row) => row.userId);
+    },
+
+    async topicProblems(topicId) {
+      const [rows] = await db.execute('SELECT id FROM coding_problems WHERE topic_id = ? ORDER BY id', [topicId]);
+      return rows.map((row) => row.id);
+    },
+
     /* ---------- Problems ---------- */
     async problems() {
       const [rows] = await db.query(`SELECT ${PROBLEM} FROM coding_problems p ORDER BY p.id DESC`);
@@ -25,16 +72,16 @@ export function codingModel(db) {
       return Number(row.n);
     },
 
-    async insertProblem({ platform, key, title, url, description }, userId, now, connection = db) {
+    async insertProblem({ platform, key, title, url, description, topicId = null }, userId, now, connection = db) {
       const [result] = await connection.execute(
-        'INSERT INTO coding_problems (platform, problem_key, title, url, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [platform, key, title, url, description, userId, now],
+        'INSERT INTO coding_problems (platform, problem_key, title, url, description, topic_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [platform, key, title, url, description, topicId, userId, now],
       );
       return result.insertId;
     },
 
-    async change(problemId, { title, description }) {
-      await db.execute('UPDATE coding_problems SET title = ?, description = ? WHERE id = ?', [title, description, problemId]);
+    async change(problemId, { title, description, topicId }) {
+      await db.execute('UPDATE coding_problems SET title = ?, description = ?, topic_id = ? WHERE id = ?', [title, description, topicId, problemId]);
     },
 
     async removeProblem(problemId) {
@@ -128,7 +175,7 @@ export function codingModel(db) {
     /** One student's problems, the nearest due first. */
     async mine(userId) {
       const [rows] = await db.execute(
-        `SELECT ${PROBLEM}, ${DUE}, b.name AS fromName, b.role AS fromRole, a.assigned_by AS assignedBy, ${SOLVE}, ${WITH_LEAD} AS withLead,
+        `SELECT ${PROBLEM}, ${DUE}, b.name AS fromName, b.role AS fromRole, a.assigned_by AS assignedBy, a.created_at AS givenAt, ${SOLVE}, ${WITH_LEAD} AS withLead,
                 (SELECT w.xp FROM coding_awards w WHERE w.user_id = a.user_id AND w.problem_key = p.problem_key) AS earned
            FROM coding_assignments a JOIN coding_problems p ON p.id = a.problem_id
            LEFT JOIN users b ON b.id = a.assigned_by

@@ -16,6 +16,9 @@ const forbidden = (message) => new HttpError(403, 'forbidden', message);
 const conflict = (message) => new HttpError(409, 'conflict', message);
 const CHECK_EVERY_MS = 60_000;
 export const UPLOAD_MAX = 200;
+const MAX_TOPICS = 100;
+// A problem counts as new for this long after it is given, until something is sent for it.
+const NEW_MS = 7 * 24 * 3_600_000;
 // A written problem has no link to tell copies apart by, so its title does.
 const titleKey = (title) => title.trim().toLowerCase();
 const VERIFY_EVERY_MS = 10_000;
@@ -28,6 +31,8 @@ const shape = (problem) => ({
   auto: problem.platform === 'codeforces',
   written: problem.platform === 'own',
   description: problem.description,
+  topicId: problem.topicId ?? null,
+  topic: problem.topic ?? null,
   xp: CODING_XP,
 });
 
@@ -43,6 +48,8 @@ function assignedWords(rows) {
     if (via.startsWith('section:')) parts.push(via.slice(8));
   }
   if (vias.has('chosen')) parts.push('chosen students');
+  // Added to a topic later, and given to those who had it.
+  if (vias.has('added')) parts.push('students of its topic');
   const leads = new Set(rows.filter((row) => row.via === 'lead' || row.via === 'topic').map((row) => row.assignedBy)).size;
   const to = parts.length ? `assigned to ${parts.join(', ')}` : '';
   const by = leads ? `${to ? 'and ' : 'assigned '}by ${leads === 1 ? 'a team lead' : `${leads} team leads`}` : '';
@@ -132,6 +139,7 @@ export function codingService({ db, model, codeforces, proof }) {
         from: row.assignedBy === user.id ? 'you' : row.fromName ?? 'your faculty',
         fromLead: row.fromRole === 'student',
         status: row.status ?? 'open',
+        isNew: !row.status && Date.now() - row.givenAt.getTime() < NEW_MS,
         // Who a waiting one is with: 'lead' or 'faculty'.
         stage: row.status === 'waiting' ? (Number(row.withLead) ? 'lead' : 'faculty') : null,
         earned: Number(row.earned ?? 0),
@@ -169,13 +177,58 @@ export function codingService({ db, model, codeforces, proof }) {
     return team;
   }
 
+  /** The topic named in a request, or null for none. */
+  async function topicFor(value) {
+    const id = v.optionalId(value, 'Topic');
+    if (id !== null && !(await model.topic(id))) throw v.bad('That topic no longer exists');
+    return id;
+  }
+
+  const topicName = (body) => v.text(body?.name, 'Topic name', { max: 80 });
+  const nameTaken = (error) => (isDuplicate(error) ? conflict('A topic with that name already exists') : error);
+
+  /** The students a choice such as "year 2" or "these people" stands for, and how it is recorded. */
+  async function chosen(body) {
+    let students;
+    let via;
+    if (body?.to === 'everyone') {
+      students = await model.activeStudents();
+      via = 'everyone';
+    } else if (body?.to === 'year') {
+      const year = v.year(body.year);
+      if (!year) throw v.bad('Choose a year');
+      students = await model.activeStudents({ year });
+      via = `year:${year}`;
+    } else if (body?.to === 'section') {
+      const sectionId = v.id(body.sectionId, 'Section');
+      const section = await model.section(sectionId);
+      if (!section) throw notFound('Section');
+      students = await model.activeStudents({ sectionId });
+      via = `section:${sectionLabel(section.year, section.name)}`;
+    } else if (body?.to === 'team') {
+      const teamId = v.id(body.teamId, 'Team');
+      const name = await model.teamName(teamId);
+      if (!name) throw notFound('Team');
+      students = await model.activeStudents({ teamId });
+      via = `team:${name}`;
+    } else if (body?.to === 'students') {
+      const ids = v.idList(body.studentIds);
+      students = await model.activeStudents({ ids });
+      if (students.length !== ids.length) throw v.bad('Only active students can be chosen');
+      via = 'chosen';
+    } else throw v.bad('Choose who gets it');
+    if (!students.length) throw v.bad('No students match that choice');
+    return { ids: students.map((s) => s.id), via };
+  }
+
   return {
     /* ---------- Faculty ---------- */
     async list() {
-      const [problems, assigned, toCheck] = await Promise.all([model.problems(), model.assignments(), proof.waitingTotal()]);
+      const [problems, assigned, toCheck, topics] = await Promise.all([model.problems(), model.assignments(), proof.waitingTotal(), model.topics()]);
       return {
         xpEach: CODING_XP,
         toCheck,
+        topics,
         problems: problems.map((problem) => {
           const rows = assigned.filter((row) => row.problemId === problem.id);
           return {
@@ -198,13 +251,63 @@ export function codingService({ db, model, codeforces, proof }) {
       };
     },
 
-    /** From a link, or written by the faculty: a title and the problem itself. */
-    async add(user, body) {
-      const problem = readProblem(body);
-      if ((await model.countProblems()) >= MAX_PROBLEMS) throw conflict(full());
+    /* ---------- Topics ---------- */
+    async addTopic(user, body) {
+      const name = topicName(body);
+      if ((await model.topics()).length >= MAX_TOPICS) throw conflict(`There can be at most ${MAX_TOPICS} topics`);
       try {
-        const id = await model.insertProblem(problem, user.id, wholeSecond());
-        return shape(await model.problem(id));
+        return { id: await model.insertTopic(name, user.id), name };
+      } catch (error) {
+        throw nameTaken(error);
+      }
+    },
+
+    async renameTopic(topicId, body) {
+      const name = topicName(body);
+      if (!(await model.topic(topicId))) throw notFound('Topic');
+      try {
+        await model.renameTopic(topicId, name);
+      } catch (error) {
+        throw nameTaken(error);
+      }
+      return { id: topicId, name };
+    },
+
+    /** Its problems stay, with no topic. */
+    async removeTopic(topicId) {
+      if (!(await model.removeTopic(topicId))) throw notFound('Topic');
+    },
+
+    /** Gives every problem of a topic to the chosen students. */
+    async assignTopic(user, topicId, body) {
+      if (!(await model.topic(topicId))) throw notFound('Topic');
+      const problems = await model.topicProblems(topicId);
+      if (!problems.length) throw v.bad('This topic has no problems yet');
+      const due = day(body?.due);
+      const { ids, via } = await chosen(body);
+      const added = await withTransaction(db, async (connection) => {
+        let sum = 0;
+        for (const problemId of problems) sum += await model.assign(connection, problemId, ids, user.id, via, due);
+        return sum;
+      });
+      return { added, students: ids.length, problems: problems.length };
+    },
+
+    /**
+     * From a link, or written by the faculty: a title and the problem itself. It may go under a topic, and
+     * with `giveToTopic` it is given to those who already have something from that topic.
+     */
+    async add(user, body) {
+      const problem = { ...readProblem(body), topicId: await topicFor(body?.topicId) };
+      if ((await model.countProblems()) >= MAX_PROBLEMS) throw conflict(full());
+      const students = problem.topicId && body.giveToTopic === true ? await model.topicStudents(problem.topicId) : [];
+      try {
+        const id = await withTransaction(db, async (connection) => {
+          const made = await model.insertProblem(problem, user.id, wholeSecond(), connection);
+          if (students.length) await model.assign(connection, made, students, user.id, 'added', null);
+          return made;
+        });
+        return { ...shape(await model.problem(id)), given: students.length };
       } catch (error) {
         throw isDuplicate(error) ? conflict('That problem is already in your list') : error;
       }
@@ -218,6 +321,8 @@ export function codingService({ db, model, codeforces, proof }) {
       const rows = body?.rows;
       if (!Array.isArray(rows) || !rows.length) throw v.bad('The file has no problems');
       if (rows.length > UPLOAD_MAX) throw v.bad(`Upload at most ${UPLOAD_MAX} problems at a time`);
+      const topicId = await topicFor(body.topicId);
+      const students = topicId && body.giveToTopic === true ? await model.topicStudents(topicId) : [];
       const held = await model.problems();
       const keys = new Set(held.map((problem) => problem.problemKey));
       const written = new Set(held.filter((problem) => problem.platform === 'own').map((problem) => titleKey(problem.title)));
@@ -230,7 +335,10 @@ export function codingService({ db, model, codeforces, proof }) {
           const problem = readProblem(given);
           const own = problem.platform === 'own';
           const mark = own ? `title:${titleKey(problem.title)}` : problem.key;
-          if (own ? written.has(titleKey(problem.title)) : keys.has(problem.key)) throw conflict('That problem is already in your list');
+          if (own ? written.has(titleKey(problem.title)) : keys.has(problem.key)) {
+            // Uploading into a topic does not move a problem that is already there.
+            throw conflict(topicId ? 'Already in your list. Open it there to move it into a topic.' : 'That problem is already in your list');
+          }
           if (inFile.has(mark)) throw conflict(`The same problem as row ${inFile.get(mark)}`);
           if (held.length + ready.length >= MAX_PROBLEMS) throw conflict(full());
           inFile.set(mark, row);
@@ -248,7 +356,10 @@ export function codingService({ db, model, codeforces, proof }) {
         await withTransaction(db, async (connection) => {
           const now = wholeSecond();
           // The list shows the newest first, so the last row goes in first and the file's order is kept.
-          for (const { problem } of [...ready].reverse()) await model.insertProblem(problem, user.id, now, connection);
+          for (const { problem } of [...ready].reverse()) {
+            const id = await model.insertProblem({ ...problem, topicId }, user.id, now, connection);
+            if (students.length) await model.assign(connection, id, students, user.id, 'added', null);
+          }
         });
       } catch (error) {
         throw isDuplicate(error) ? conflict('Your list changed while adding. Choose the file again.') : error;
@@ -256,12 +367,13 @@ export function codingService({ db, model, codeforces, proof }) {
       return { created: ready.length, ready: view, skipped };
     },
 
-    /** Changes the title, and the description when one is given. A written problem cannot lose its text. */
+    /** Changes the title, and the description and topic when given. A written problem cannot lose its text. */
     async change(problemId, body) {
       const problem = await problemIn(problemId);
       await model.change(problemId, {
         title: v.text(body?.title, 'Title', { max: 160 }),
         description: body?.description === undefined ? problem.description : readDescription(body.description, { required: problem.platform === 'own' }),
+        topicId: body?.topicId === undefined ? problem.topicId : await topicFor(body.topicId),
       });
       return shape(await model.problem(problemId));
     },
@@ -274,37 +386,9 @@ export function codingService({ db, model, codeforces, proof }) {
     async assign(user, problemId, body) {
       await problemIn(problemId);
       const due = day(body?.due);
-      let students;
-      let via;
-      if (body?.to === 'everyone') {
-        students = await model.activeStudents();
-        via = 'everyone';
-      } else if (body?.to === 'year') {
-        const year = v.year(body.year);
-        if (!year) throw v.bad('Choose a year');
-        students = await model.activeStudents({ year });
-        via = `year:${year}`;
-      } else if (body?.to === 'section') {
-        const sectionId = v.id(body.sectionId, 'Section');
-        const section = await model.section(sectionId);
-        if (!section) throw notFound('Section');
-        students = await model.activeStudents({ sectionId });
-        via = `section:${sectionLabel(section.year, section.name)}`;
-      } else if (body?.to === 'team') {
-        const teamId = v.id(body.teamId, 'Team');
-        const name = await model.teamName(teamId);
-        if (!name) throw notFound('Team');
-        students = await model.activeStudents({ teamId });
-        via = `team:${name}`;
-      } else if (body?.to === 'students') {
-        const ids = v.idList(body.studentIds);
-        students = await model.activeStudents({ ids });
-        if (students.length !== ids.length) throw v.bad('Only active students can be chosen');
-        via = 'chosen';
-      } else throw v.bad('Choose who gets it');
-      if (!students.length) throw v.bad('No students match that choice');
-      const added = await withTransaction(db, (connection) => model.assign(connection, problemId, students.map((s) => s.id), user.id, via, due));
-      return { added, total: students.length };
+      const { ids, via } = await chosen(body);
+      const added = await withTransaction(db, (connection) => model.assign(connection, problemId, ids, user.id, via, due));
+      return { added, total: ids.length };
     },
 
     async unassign(problemId, body) {

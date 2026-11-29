@@ -41,7 +41,10 @@ function AssignToTeam({ team, onClose, onSaved }) {
         <Field label="Problem">
           <select value={problemId} onChange={(e) => setProblemId(e.target.value)}>
             <option value="">{team.bank.length ? 'Choose from your faculty’s list' : 'Your faculty has added none yet'}</option>
-            {team.bank.map((p) => <option key={p.id} value={p.id}>{p.title} ({siteLine(p)})</option>)}
+            {[...new Set(team.bank.map((p) => p.topic))].sort((a, b) => (a === null) - (b === null) || a.localeCompare(b)).map((topic) => {
+              const options = team.bank.filter((p) => p.topic === topic).map((p) => <option key={p.id} value={p.id}>{p.title} ({siteLine(p)})</option>);
+              return topic === null && team.bank.every((p) => p.topic === null) ? options : <optgroup key={topic ?? ''} label={topic ?? 'No topic'}>{options}</optgroup>;
+            })}
           </select>
         </Field>
         <fieldset className="tm-pickers">

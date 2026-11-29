@@ -3,8 +3,8 @@ import { Check, ExternalLink } from 'lucide-react';
 import { Tag } from '../teams/parts.jsx';
 
 /** A written problem has no link. */
-export const OpenLink = ({ item }) => item.url && (
-  <a className="btn btn-soft btn-sm" href={item.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.title}`}><ExternalLink aria-hidden="true" />Open</a>
+export const OpenLink = ({ item, main = false }) => item.url && (
+  <a className="btn btn-soft btn-sm" data-main={main || undefined} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.title}`}><ExternalLink aria-hidden="true" />Open</a>
 );
 
 export const siteLine = (item) => `${item.platform} · ${item.xp} XP`;
