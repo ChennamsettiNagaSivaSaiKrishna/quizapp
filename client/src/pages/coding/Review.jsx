@@ -1,12 +1,13 @@
-// The Screenshots tab, for faculty (everyone) and team leads (their own team). Faculty confirm and
-// give the XP; a lead only looks first at problems a lead assigned. The server decides who may do what.
+// The Screenshots tab, for faculty (everyone) and team leads (their own team), and faculty's Late work
+// tab. Faculty confirm and give the XP; a lead only looks first at problems a lead assigned. The server
+// decides who may do what.
 import { Check, ChevronLeft, ChevronRight, ImageOff, Send, TriangleAlert, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { API, api } from '../../api/client.js';
 import { Sheet, SheetActions } from '../../components/Sheet.jsx';
 import { ErrorNote, Field, useToast } from '../../components/ui.jsx';
 import { when } from '../quizzes/format.js';
-import { Tag } from '../teams/parts.jsx';
+import { shortDay, Tag } from '../teams/parts.jsx';
 
 const FACULTY_VIEWS = [['waiting', 'Waiting for you'], ['leads', 'With team leads'], ['confirmed', 'Confirmed'], ['rejected', 'Sent back']];
 const LEAD_VIEWS = [['waiting', 'Waiting for you'], ['faculty', 'With faculty'], ['confirmed', 'Confirmed'], ['rejected', 'Sent back']];
@@ -14,14 +15,16 @@ const EMPTY = {
   waiting: 'Nothing to check.', leads: 'Nothing is waiting with a team lead.', faculty: 'Nothing is waiting with your faculty.',
   confirmed: 'Nothing confirmed yet.', rejected: 'Nothing sent back.',
 };
+const LATE_VIEWS = [['waiting', 'Waiting for you'], ['confirmed', 'Approved'], ['rejected', 'Sent back']];
+const LATE_EMPTY = { waiting: 'No late work to approve.', confirmed: 'No late work approved yet.', rejected: 'No late work sent back.' };
 const keyOf = (row) => `${row.problemId}-${row.userId}`;
 
-function Decide({ row, xp, faculty, busy, onConfirm, onBack }) {
+function Decide({ row, xp, faculty, late, busy, onConfirm, onBack }) {
   return (
     <>
       <div className="tm-actions">
         {faculty
-          ? <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`Confirm ${row.title} for ${row.name}`}><Check aria-hidden="true" />Confirm +{xp} XP</button>
+          ? <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`${late ? 'Approve' : 'Confirm'} ${row.title} for ${row.name}`}><Check aria-hidden="true" />{late ? 'Approve' : 'Confirm'} +{xp} XP</button>
           : <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`Send ${row.title} for ${row.name} to faculty`}><Check aria-hidden="true" />Send to faculty</button>}
         <button type="button" className="btn btn-soft btn-sm" onClick={onBack} disabled={busy} aria-label={`Send back ${row.title} for ${row.name}`}><Undo2 aria-hidden="true" />Send back</button>
       </div>
@@ -81,8 +84,8 @@ function SendBack({ row, onClose, onSend }) {
   );
 }
 
-/** `faculty` chooses the routes; `onChanged` tells the page around it to count again. */
-export function Review({ faculty = false, onChanged }) {
+/** `faculty` chooses the routes; `late` shows late work; `onChanged` tells the page around it to count again. */
+export function Review({ faculty = false, late = false, onChanged }) {
   const toast = useToast();
   const [view, setView] = useState('waiting');
   const [data, setData] = useState(null);
@@ -97,13 +100,13 @@ export function Review({ faculty = false, onChanged }) {
   useEffect(() => {
     // An answer for a list no longer on screen is dropped.
     let current = true;
-    api(`${base}/review?view=${view}`)
+    api(`${base}/review?view=${view}${late ? '&late=1' : ''}`)
       .then((next) => current && setData(next))
       .catch((err) => current && setError(err.message));
     return () => {
       current = false;
     };
-  }, [base, view, round]);
+  }, [base, view, round, late]);
 
   const again = useCallback(() => {
     setRound((n) => n + 1);
@@ -118,7 +121,7 @@ export function Review({ faculty = false, onChanged }) {
     try {
       if (faculty) await api(`/coding/problems/${row.problemId}/solves/${row.userId}`, { method: 'POST', body });
       else await api('/practice/team/decide', { method: 'POST', body: { ...body, problemId: row.problemId, userId: row.userId } });
-      toast(!ok ? 'Sent back' : faculty ? `Confirmed: +${data.xpEach} XP for ${row.name}` : 'Sent to your faculty');
+      toast(!ok ? 'Sent back' : faculty ? `${late ? 'Approved' : 'Confirmed'}: +${data.xpEach} XP for ${row.name}` : 'Sent to your faculty');
       setViewing(null);
       setReturning(null);
       again();
@@ -153,13 +156,13 @@ export function Review({ faculty = false, onChanged }) {
   // Who may decide from this list: faculty any waiting one, a lead those waiting for them.
   const open = view === 'waiting' || (faculty && view === 'leads');
   const decisions = (row) => (
-    <Decide row={row} xp={data.xpEach} faculty={faculty} busy={busy} onConfirm={() => confirm(row)} onBack={() => { setViewing(null); setReturning(row); }} />
+    <Decide row={row} xp={data.xpEach} faculty={faculty} late={late} busy={busy} onConfirm={() => confirm(row)} onBack={() => { setViewing(null); setReturning(row); }} />
   );
 
   return (
     <>
       <div className="chips-row" role="group" aria-label="Which screenshots">
-        {(faculty ? FACULTY_VIEWS : LEAD_VIEWS).map(([id, label]) => (
+        {(late ? LATE_VIEWS : faculty ? FACULTY_VIEWS : LEAD_VIEWS).map(([id, label]) => (
           <button key={id} type="button" className="fchip" aria-pressed={view === id} onClick={() => { setError(''); setView(id); }}>
             {label}{data && <b>{data.counts[id]}</b>}
           </button>
@@ -167,7 +170,7 @@ export function Review({ faculty = false, onChanged }) {
       </div>
       <ErrorNote>{error}</ErrorNote>
       {!shown && !error && <div className="splash" role="status"><span className="spinner" aria-hidden="true" /><span className="sr-only">Loading</span></div>}
-      {shown && !shown.items.length && <p className="ex-note">{EMPTY[view]}</p>}
+      {shown && !shown.items.length && <p className="ex-note">{(late ? LATE_EMPTY : EMPTY)[view]}</p>}
       {shown && shown.items.length > 0 && (
         <ul className="cd-grid">
           {shown.items.map((row) => (
@@ -178,12 +181,13 @@ export function Review({ faculty = false, onChanged }) {
                   {row.shots.length > 1 && <b>1 of {row.shots.length}</b>}
                 </button>
               ) : (
-                <p className="cd-nopic"><ImageOff aria-hidden="true" />{row.deleted ? 'Screenshots deleted 30 days after the decision' : 'No screenshot'}</p>
+                <p className="cd-nopic"><ImageOff aria-hidden="true" />{row.deleted ? 'Screenshots deleted 30 days after the decision' : row.auto ? 'Solved on Codeforces' : 'No screenshot'}</p>
               )}
               <div className="cd-who-sent">
                 <strong>{row.name} · {row.regId}</strong>
                 <small>{row.title} · {row.written ? 'your faculty’s problem' : row.platform}{row.team ? ` · ${row.team}` : ''}</small>
-                {view !== 'confirmed' && view !== 'rejected' && row.sentAt && <small>Sent {when(row.sentAt)}</small>}
+                {view !== 'confirmed' && view !== 'rejected' && row.sentAt && <small>{row.auto ? 'Solved' : 'Sent'} {when(row.sentAt)}</small>}
+                {late && <small>{row.due ? `Deadline was ${shortDay(row.due)}` : 'No deadline now'}</small>}
                 {(view === 'confirmed' || view === 'rejected') && (
                   <small>
                     {view === 'confirmed' ? 'Confirmed' : 'Sent back'}

@@ -5,7 +5,7 @@ import { WITH_LEAD } from './stage.js';
 const PROBLEM = `p.id, p.platform, p.problem_key AS problemKey, p.title, p.url, p.description, p.created_at AS createdAt,
   p.topic_id AS topicId, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic`;
 const LIVE_STUDENT = "u.role = 'student' AND u.deleted_at IS NULL AND u.active = 1";
-const SOLVE = 's.status, s.proof_url AS proofUrl, s.note, s.reason, s.solved_at AS solvedAt, s.sent_at AS sentAt';
+const SOLVE = 's.status, s.late, s.proof_url AS proofUrl, s.note, s.reason, s.solved_at AS solvedAt, s.sent_at AS sentAt';
 const DUE = "DATE_FORMAT(a.due_on, '%Y-%m-%d') AS due";
 
 export function codingModel(db) {
@@ -119,8 +119,12 @@ export function codingModel(db) {
       return rows;
     },
 
-    /** Adds those who do not have it; those who do keep it, with the new due day if one is given. */
+    /**
+     * Adds those who do not have it; those who do keep it, with the new due day if one is given.
+     * A team lead's due day never replaces one set by faculty.
+     */
     async assign(connection, problemId, userIds, by, via, due) {
+      const leadOnly = via === 'lead' || via === 'topic' ? " AND via IN ('lead', 'topic')" : '';
       let added = 0;
       for (const userId of userIds) {
         const [result] = await connection.execute(
@@ -128,9 +132,36 @@ export function codingModel(db) {
           [problemId, userId, by, via, due],
         );
         if (result.affectedRows) added += 1;
-        else if (due) await connection.execute('UPDATE coding_assignments SET due_on = ? WHERE problem_id = ? AND user_id = ?', [due, problemId, userId]);
+        else if (due) await connection.execute(`UPDATE coding_assignments SET due_on = ? WHERE problem_id = ? AND user_id = ?${leadOnly}`, [due, problemId, userId]);
       }
       return added;
+    },
+
+    /** Sets or removes (null) the due day, for everyone who has the problem or only the students named. */
+    async setDue(connection, problemId, due, userIds = null) {
+      const only = userIds ? ` AND user_id IN (${marks(userIds)})` : '';
+      const [result] = await connection.execute(`UPDATE coding_assignments SET due_on = ? WHERE problem_id = ?${only}`, [due, problemId, ...(userIds ?? [])]);
+      return result.affectedRows;
+    },
+
+    async dueOf(problemId, userId) {
+      const [[row]] = await db.execute(`SELECT ${DUE} FROM coding_assignments a WHERE a.problem_id = ? AND a.user_id = ?`, [problemId, userId]);
+      return row?.due ?? null;
+    },
+
+    /** Waiting work marked late, with the day it is now due. */
+    async lateWaiting(problemIds) {
+      const [rows] = await db.execute(
+        `SELECT s.problem_id AS problemId, s.user_id AS userId, s.sent_at AS sentAt, ${DUE}
+           FROM coding_solves s JOIN coding_assignments a ON a.problem_id = s.problem_id AND a.user_id = s.user_id
+          WHERE s.late = 1 AND s.status = 'waiting' AND s.problem_id IN (${marks(problemIds)})`,
+        problemIds,
+      );
+      return rows;
+    },
+
+    async onTime(problemId, userId) {
+      await db.execute("UPDATE coding_solves SET late = 0 WHERE problem_id = ? AND user_id = ? AND status = 'waiting'", [problemId, userId]);
     },
 
     async unassign(problemId, userIds = null, vias = null) {
@@ -162,7 +193,8 @@ export function codingModel(db) {
         params.push(...userIds);
       }
       const [rows] = await db.execute(
-        `SELECT a.problem_id AS problemId, a.user_id AS userId, a.assigned_by AS assignedBy, a.via, ${DUE}, u.name, u.reg_id AS regId, ${SOLVE}
+        `SELECT a.problem_id AS problemId, a.user_id AS userId, a.assigned_by AS assignedBy, a.via, ${DUE}, u.name, u.reg_id AS regId,
+                (SELECT t.name FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = a.user_id) AS team, ${SOLVE}
            FROM coding_assignments a JOIN users u ON u.id = a.user_id
            LEFT JOIN coding_solves s ON s.problem_id = a.problem_id AND s.user_id = a.user_id
           WHERE ${where.join(' AND ')}
@@ -201,9 +233,14 @@ export function codingModel(db) {
     async markSolved(connection, problemId, userId, at) {
       await connection.execute(
         `INSERT INTO coding_solves (problem_id, user_id, status, solved_at) VALUES (?, ?, 'solved', ?)
-         ON DUPLICATE KEY UPDATE status = 'solved', solved_at = COALESCE(solved_at, ?)`,
+         ON DUPLICATE KEY UPDATE status = 'solved', late = 0, solved_at = COALESCE(solved_at, ?)`,
         [problemId, userId, at, at],
       );
+    },
+
+    /** A solve found after its deadline: it waits for faculty, with no XP yet. */
+    async lateSolve(problemId, userId, at) {
+      await db.execute("INSERT IGNORE INTO coding_solves (problem_id, user_id, status, sent_at, late) VALUES (?, ?, 'waiting', ?, 1)", [problemId, userId, at]);
     },
 
     /** True when XP was given now; false when this problem had already earned it. */
@@ -257,7 +294,7 @@ export function codingModel(db) {
     /** The student's assigned Codeforces problems that could still change: unsolved, or solved with no XP yet. */
     async openCodeforces(userId) {
       const [rows] = await db.execute(
-        `SELECT ${PROBLEM}, s.status
+        `SELECT ${PROBLEM}, ${DUE}, s.status, s.faculty_only AS facultyOnly
            FROM coding_assignments a JOIN coding_problems p ON p.id = a.problem_id
            LEFT JOIN coding_solves s ON s.problem_id = a.problem_id AND s.user_id = a.user_id
           WHERE a.user_id = ? AND p.platform = 'codeforces'

@@ -1,18 +1,20 @@
-// Faculty: the problem list by topic, who has each problem, and the screenshots students send.
-import { Code, FolderPlus, Pencil, Plus, Trash2, Upload, UserPlus } from 'lucide-react';
+// Faculty: the problem list by topic, who has each problem, the screenshots students send, and late work.
+import { CalendarClock, Code, FolderPlus, Pencil, Plus, Trash2, Upload, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { RowMenu } from '../../components/Menu.jsx';
 import { EmptyState, PageHeader } from '../../components/Page.jsx';
 import { ErrorNote, plural, useToast } from '../../components/ui.jsx';
 import { pressMain } from '../../lib/pressMain.js';
-import { Bar } from '../teams/parts.jsx';
+import { Bar, shortDay, Tag } from '../teams/parts.jsx';
 import { siteLine } from './parts.jsx';
-import { AddProblem, AssignProblem, ProblemSheet, TopicName } from './ProblemSheets.jsx';
+import { AddProblem, AssignProblem, ProblemSheet, TopicDeadline, TopicName } from './ProblemSheets.jsx';
 import { ProblemUpload } from './ProblemUpload.jsx';
 import { Review } from './Review.jsx';
+import { TopicFold } from './TopicFold.jsx';
 
 function ProblemRow({ problem, onOpen, onAssign }) {
+  const when = problem.due ? ` · due ${shortDay(problem.due)}` : problem.datesVary ? ' · dates vary' : '';
   return (
     <div className="tm-line cd-problem" data-tap onClick={pressMain}>
       <Code aria-hidden="true" />
@@ -22,7 +24,8 @@ function ProblemRow({ problem, onOpen, onAssign }) {
       </div>
       <div className="tm-person">
         <Bar done={problem.solved} total={problem.assigned} label={`${problem.title}: solved`} />
-        <small>{problem.assigned ? `${problem.solved} of ${problem.assigned} solved` : 'Not assigned'}</small>
+        <small>{problem.assigned ? `${problem.solved} of ${problem.assigned} solved${when}` : 'Not assigned'}</small>
+        {problem.overdue > 0 && <Tag kind="bad">{problem.overdue} overdue</Tag>}
       </div>
       <button type="button" className="btn btn-soft btn-sm" onClick={() => onAssign(problem)} aria-label={`Assign ${problem.title}`}><UserPlus aria-hidden="true" />Assign</button>
     </div>
@@ -43,8 +46,11 @@ export function CodingPage() {
   const [adding, setAdding] = useState(null); // { topic } while the form is open
   const [uploading, setUploading] = useState(null); // { topic }
   const [naming, setNaming] = useState(null); // { topic: null for a new one }
+  const [dating, setDating] = useState(null); // the topic whose deadline is being set
   const [assigning, setAssigning] = useState(null); // { problem } or { topic }
   const [open, setOpen] = useState(null);
+  // The one open topic: undefined until chosen (the first), null for all closed, 0 for "No topic".
+  const [fold, setFold] = useState(undefined);
   const [error, setError] = useState('');
 
   const load = useCallback(() => api('/coding').then(setData).catch((err) => setError(err.message)), []);
@@ -67,6 +73,8 @@ export function CodingPage() {
   const topics = data?.topics ?? [];
   const rows = (problems) => problems.map((problem) => <ProblemRow key={problem.id} problem={problem} onOpen={setOpen} onAssign={(p) => setAssigning({ problem: p })} />);
   const loose = data?.problems.filter((p) => !p.topicId) ?? [];
+  const opened = fold === undefined ? topics[0]?.id : fold;
+  const toggle = (id) => setFold(opened === id ? null : id);
 
   return (
     <>
@@ -87,50 +95,61 @@ export function CodingPage() {
         <div className="tabs neu-in cd-tabs" role="tablist" aria-label="Coding">
           <button type="button" role="tab" aria-selected={tab === 'problems'} onClick={() => setTab('problems')}>Problems</button>
           <button type="button" role="tab" aria-selected={tab === 'shots'} onClick={() => setTab('shots')}>Screenshots{data.toCheck > 0 ? ` · ${data.toCheck}` : ''}</button>
+          <button type="button" role="tab" aria-selected={tab === 'late'} onClick={() => setTab('late')}>Late work{data.late > 0 ? ` · ${data.late}` : ''}</button>
         </div>
       )}
-      {tab === 'shots' && <Review faculty onChanged={load} />}
+      {tab === 'shots' && <Review key="shots" faculty onChanged={load} />}
+      {tab === 'late' && <Review key="late" faculty late onChanged={load} />}
       {tab === 'problems' && data && !data.problems.length && !topics.length && (
         <EmptyState icon={Code} title="No problems yet">Add a link from Codeforces, LeetCode or another site, or write your own problem, then assign it.</EmptyState>
       )}
       {tab === 'problems' && data && topics.map((topic) => {
         const own = data.problems.filter((p) => p.topicId === topic.id);
         return (
-          <section key={topic.id} className="panel clay tm-panel cd-topic" aria-labelledby={`topic-${topic.id}`}>
-            <div className="cd-topic-head">
-              <div>
-                <h2 id={`topic-${topic.id}`}>{topic.name}</h2>
-                <small>{summary(own)}</small>
-              </div>
+          <TopicFold key={topic.id} id={`topic-${topic.id}`} title={topic.name} note={summary(own)} open={opened === topic.id} onToggle={() => toggle(topic.id)}
+            actions={(
               <div className="tm-actions">
                 <button type="button" className="btn btn-soft btn-sm" onClick={() => setUploading({ topic: String(topic.id) })} aria-label={`Upload problems to ${topic.name}`}><Upload aria-hidden="true" />Upload</button>
                 <button type="button" className="btn btn-soft btn-sm" onClick={() => setAdding({ topic: String(topic.id) })} aria-label={`Add a problem to ${topic.name}`}><Plus aria-hidden="true" />Add</button>
                 <button type="button" className="btn btn-soft btn-sm" onClick={() => setAssigning({ topic })} disabled={!own.length} aria-label={`Assign all of ${topic.name}`}><UserPlus aria-hidden="true" />Assign all</button>
                 <RowMenu label={`More for the topic ${topic.name}`} items={[
+                  own.some((p) => p.assigned) && { text: 'Change deadline', icon: CalendarClock, onSelect: () => setDating(topic) },
                   { text: 'Rename', icon: Pencil, onSelect: () => setNaming({ topic }) },
                   { text: 'Delete topic', icon: Trash2, danger: true, onSelect: () => removeTopic(topic, own.length) },
                 ]} />
               </div>
-            </div>
+            )}
+          >
             {rows(own)}
-          </section>
+          </TopicFold>
         );
       })}
-      {tab === 'problems' && data && loose.length > 0 && (
+      {tab === 'problems' && data && loose.length > 0 && (topics.length ? (
+        <TopicFold id="topic-none" title="No topic" note={summary(loose)} open={opened === 0} onToggle={() => toggle(0)}>{rows(loose)}</TopicFold>
+      ) : (
         <section className="panel clay tm-panel" aria-labelledby="problems-heading">
-          <h2 id="problems-heading">{topics.length ? 'No topic' : 'Your problems'}</h2>
+          <h2 id="problems-heading">Your problems</h2>
           {rows(loose)}
         </section>
-      )}
+      ))}
       {adding && (
         <AddProblem topics={topics} topic={adding.topic} onClose={() => setAdding(null)} onAdded={(problem) => {
           setAdding(null);
+          setFold(problem.topicId ?? 0);
           toast(`Added ${problem.title}${problem.given ? ` and gave it to ${plural(problem.given, 'student')}` : ''}`);
           load();
         }} />
       )}
       {uploading && <ProblemUpload topics={topics} topic={uploading.topic} onClose={() => setUploading(null)} onAdded={load} />}
-      {naming && <TopicName topic={naming.topic} onClose={() => setNaming(null)} onSaved={(message) => { setNaming(null); toast(message); load(); }} />}
+      {naming && (
+        <TopicName topic={naming.topic} onClose={() => setNaming(null)} onSaved={(message, saved) => {
+          setNaming(null);
+          setFold(saved.id);
+          toast(message);
+          load();
+        }} />
+      )}
+      {dating && <TopicDeadline topic={dating} onClose={() => setDating(null)} onDone={(message) => { setDating(null); toast(message); load(); }} />}
       {assigning && <AssignProblem problem={assigning.problem} topic={assigning.topic} onClose={() => setAssigning(null)} onDone={(message) => { setAssigning(null); toast(message); load(); }} />}
       {open && <ProblemSheet problemId={open} topics={topics} onClose={() => setOpen(null)} onChanged={load} />}
     </>

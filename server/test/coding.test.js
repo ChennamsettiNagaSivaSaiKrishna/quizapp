@@ -526,6 +526,110 @@ describe('screenshot proof', () => {
     await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
   });
 
+  test('work sent after its deadline waits as late work until faculty approve it', async () => {
+    const made = (await post(faculty, '/api/coding/problems', { title: 'Deadline task', description: 'Do it' })).body;
+    const lateList = async (view = 'waiting') => (await faculty.get(`/api/coding/review?late=1&view=${view}`)).body;
+    const move = (body, agent = faculty) => post(agent, `/api/coding/problems/${made.id}/deadline`, body);
+    // STU002 gets it from the lead, so on time it would go to the lead first.
+    await post(agents.STU001, '/api/practice/team/assign', { problemId: made.id, studentIds: [ids.STU002], due: '2020-01-02' });
+    const third = await assign(made.id, { to: 'students', studentIds: [ids.STU003], due: '2099-01-01' });
+    assert.equal(third.status, 200, third.text);
+    assert.equal((await move({ due: '2020-01-01' }, agents.STU001)).status, 403);
+    for (const body of [{}, { due: '1 Jan' }, { due: '2020-01-01', studentIds: [] }]) assert.equal((await move(body)).status, 400, JSON.stringify(body));
+
+    const mine = item(await practice('STU002'), made.id);
+    assert.deepEqual([mine.due, mine.overdue, mine.late], ['2020-01-02', true, false]);
+    const xp = await xpOf('STU002');
+    assert.equal((await send('STU002', made.id, { pictures: [png('after time')] })).status, 200);
+    assert.equal((await send('STU003', made.id, { pictures: [png('in time')] })).status, 200);
+    const sentLate = item(await practice('STU002'), made.id);
+    assert.deepEqual([sentLate.status, sentLate.stage, sentLate.late, sentLate.overdue], ['waiting', 'late', true, false]);
+    assert.equal(item(await practice('STU003'), made.id).stage, 'faculty');
+
+    // Late work is only in the late list: not with the lead, nor among the ordinary screenshots.
+    assert.equal((await leadReview('STU001')).items.some((row) => row.problemId === made.id), false);
+    assert.equal((await post(agents.STU001, '/api/practice/team/decide', { problemId: made.id, userId: ids.STU002, ok: true })).status, 409);
+    assert.deepEqual((await review()).items.filter((row) => row.problemId === made.id).map((row) => row.userId), [ids.STU003]);
+    const [row] = (await lateList()).items;
+    assert.deepEqual([row.userId, row.late, row.due], [ids.STU002, true, '2020-01-02']);
+    const board = (await faculty.get('/api/coding')).body;
+    assert.equal(board.late, 1);
+    const listed = board.problems.find((p) => p.id === made.id);
+    assert.deepEqual([listed.due, listed.datesVary, listed.overdue], [null, true, 0]);
+    assert.equal(await xpOf('STU002'), xp, 'no XP without approval');
+
+    // A lead cannot push a faculty deadline further out.
+    await post(agents.STU001, '/api/practice/team/assign', { problemId: made.id, studentIds: [ids.STU002], due: '2020-01-03' });
+    assert.equal(item(await practice('STU002'), made.id).due, '2020-01-03', 'their own lead date moves');
+    await assign(made.id, { to: 'students', studentIds: [ids.STU001], due: '2030-05-05' });
+    await post(agents.STU001, '/api/practice/team/assign', { problemId: made.id, studentIds: [ids.STU001], due: '2099-01-01' });
+    assert.equal(item(await practice('STU001'), made.id).due, '2030-05-05');
+
+    // Approving gives the XP, and the record stays among the late work.
+    assert.equal((await decide(made.id, ids.STU002, { ok: true })).status, 204);
+    assert.equal(await xpOf('STU002'), xp + 15);
+    assert.deepEqual((await lateList('confirmed')).items.map((r) => r.userId), [ids.STU002]);
+    assert.equal((await review('confirmed')).items.some((r) => r.problemId === made.id), false);
+    const status = (await faculty.get(`/api/coding/problems/${made.id}`)).body.students.find((s) => s.id === ids.STU002);
+    assert.deepEqual([status.status, status.late, status.team], ['solved', true, 'Orbit']);
+
+    // Moving the deadline: waiting work that is now in time leaves the late list; work in time never joins it.
+    await undo(made.id, ids.STU002);
+    assert.equal((await lateList()).items.length, 1);
+    assert.deepEqual((await move({ due: '2099-12-31', studentIds: [ids.STU002] })).body, { changed: 1 });
+    assert.equal((await lateList()).items.length, 0);
+    await move({ due: '2020-01-01' });
+    assert.equal((await lateList()).items.length, 0);
+    assert.equal(item(await practice('STU003'), made.id).late, false);
+    assert.equal((await move({ due: null })).body.changed, 3);
+    assert.equal((await faculty.get('/api/coding')).body.problems.find((p) => p.id === made.id).due, null);
+    await remove(faculty, `/api/coding/problems/${made.id}`);
+    await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
+  });
+
+  test('a Codeforces solve after the deadline waits for approval too', async () => {
+    const made = (await post(faculty, '/api/coding/problems', { url: 'codeforces.com/problemset/problem/158/A', title: 'Next round' })).body;
+    await assign(made.id, { to: 'students', studentIds: [ids.STU002], due: '2020-01-01' });
+    // Connected directly: proving the name is tested elsewhere.
+    await db.execute("INSERT INTO coding_handles (user_id, handle, verified_handle) VALUES (?, 'late_one', 'late_one') ON DUPLICATE KEY UPDATE handle = 'late_one', verified_handle = 'late_one', checked_at = NULL", [ids.STU002]);
+    submissions.set('late_one', [sent(158, 'A', 'OK', Date.now() + 2000)]);
+    const xp = await xpOf('STU002');
+    await app.locals.checkCodeforces();
+    const mine = item(await practice('STU002'), made.id);
+    assert.deepEqual([mine.status, mine.stage, mine.earned], ['waiting', 'late', 0]);
+    assert.equal(await xpOf('STU002'), xp);
+    const [row] = (await faculty.get('/api/coding/review?late=1&view=waiting')).body.items;
+    assert.deepEqual([row.userId, row.auto, row.shots], [ids.STU002, true, []]);
+    assert.equal((await decide(made.id, ids.STU002, { ok: false, reason: 'Too late' })).status, 204);
+    await rest();
+    await app.locals.checkCodeforces();
+    assert.equal(item(await practice('STU002'), made.id).status, 'rejected', 'a no stays a no');
+    // Faculty give more time: the solve now counts.
+    await post(faculty, `/api/coding/problems/${made.id}/deadline`, { due: '2099-01-01' });
+    await rest();
+    await app.locals.checkCodeforces();
+    assert.deepEqual([item(await practice('STU002'), made.id).status, await xpOf('STU002')], ['solved', xp + 15]);
+    await remove(faculty, `/api/coding/problems/${made.id}`);
+    await db.execute('DELETE FROM coding_handles WHERE user_id = ?', [ids.STU002]);
+  });
+
+  test('several teams can be given a problem or a topic at once, with one deadline', async () => {
+    const made = (await post(faculty, '/api/coding/problems', { title: 'For two teams', description: 'Do it' })).body;
+    const [[kestrel]] = await db.query("SELECT id FROM teams WHERE name = 'Kestrel'");
+    assert.equal((await assign(made.id, { to: 'teams', teamIds: [] })).status, 400);
+    assert.equal((await assign(made.id, { to: 'teams', teamIds: [999999] })).status, 404);
+    assert.deepEqual((await assign(made.id, { to: 'teams', teamIds: [orbit, kestrel.id], due: '2030-01-01' })).body, { added: 3, total: 3 });
+    const listed = (await faculty.get('/api/coding')).body.problems.find((p) => p.id === made.id);
+    assert.deepEqual([listed.assignedTo, listed.due], ['assigned to Kestrel, Orbit', '2030-01-01']);
+    const topic = (await post(faculty, '/api/coding/topics', { name: 'Teams topic' })).body;
+    assert.equal((await post(faculty, `/api/coding/topics/${topic.id}/deadline`, { due: '2031-01-01' })).status, 400, 'nothing in it');
+    await patch(faculty, `/api/coding/problems/${made.id}`, { title: 'For two teams', topicId: topic.id });
+    assert.deepEqual((await post(faculty, `/api/coding/topics/${topic.id}/deadline`, { due: '2031-01-01' })).body, { changed: 3 });
+    assert.equal(item(await practice('STU004'), made.id).due, '2031-01-01');
+    await remove(faculty, `/api/coding/topics/${topic.id}`);
+    await remove(faculty, `/api/coding/problems/${made.id}`);
+  });
+
   test('a written problem has a description and no link', async () => {
     assert.equal((await post(faculty, '/api/coding/problems', { title: 'Even or odd' })).status, 400);
     assert.equal((await post(faculty, '/api/coding/problems', { description: 'Print it' })).status, 400);

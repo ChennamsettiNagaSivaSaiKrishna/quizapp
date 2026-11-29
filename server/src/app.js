@@ -125,8 +125,8 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   const access = teamAccess(teamModel);
   const codeModel = codingModel(db);
   // Screenshots sit in their own folder beside the team files, so one folder holds all uploads to back up.
-  const proof = proofService({ db, model: proofModel(db), coding: codeModel, store: fileStore(join(config.fileDir, 'coding')) });
-  const coding = codingService({ db, model: codeModel, codeforces, proof });
+  const proof = proofService({ db, model: proofModel(db), coding: codeModel, store: fileStore(join(config.fileDir, 'coding')), timeZone: config.timeZone });
+  const coding = codingService({ db, model: codeModel, codeforces, proof, timeZone: config.timeZone });
   // The server runs this on a timer too.
   app.locals.purgeShots = proof.purge;
   // Deleting a quiz or a student forever takes their files too. A failure here is retried by the timer.

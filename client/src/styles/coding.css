@@ -14,7 +14,9 @@
 .cd-reason .input-wrap { flex: 1 1 160px; height: 36px }
 
 .cd-student { display: flex; align-items: center; gap: 10px }
-.cd-student > span:first-child { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere }
+.cd-student { flex-wrap: wrap }
+.cd-student > input { flex: none }
+.cd-student > input + span { flex: 1 1 140px; min-width: 0; font-size: 14px; overflow-wrap: anywhere }
 .cd-student small { display: block }
 
 .cd-teamhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap }
@@ -72,3 +74,18 @@
 .cd-topic-head > div:first-child { min-width: 0; overflow-wrap: anywhere }
 .cd-topic-head small { color: var(--mute); font-size: 12px }
 .panel.cd-topic { gap: 6px }
+
+/* The accordion heading is one button, as wide as the name. */
+.cd-topic-head[data-tap] { border-radius: 10px }
+.cd-fold { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; overflow-wrap: anywhere }
+.cd-fold svg { width: 18px; height: 18px; flex: none; color: var(--mute) }
+.cd-topic-head > div:first-child > small { display: block; padding-left: 26px }
+.cd-topic-head > div:first-child { flex: 1 1 180px }
+
+/* A problem's status panel. */
+.chips-row.cd-wrap { flex-wrap: wrap; overflow: visible }
+.cd-deadline { display: flex; flex-wrap: wrap; gap: 8px; align-items: end }
+.cd-deadline .field { flex: 1 1 150px }
+.cd-edit summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 4px 0 }
+.cd-edit[open] summary { margin-bottom: 10px }
+.cd-teams { max-height: 220px; overflow-y: auto }

@@ -12,6 +12,7 @@ import { OpenLink, StatusTag } from './parts.jsx';
 import { Review } from './Review.jsx';
 import { ReadSheet, SentSheet, UploadSheet } from './StudentSheets.jsx';
 import { TeamCoding } from './TeamCoding.jsx';
+import { TopicFold } from './TopicFold.jsx';
 
 const CHIPS = [['todo', 'To solve'], ['waiting', 'Waiting'], ['solved', 'Solved'], ['all', 'All']];
 const groupOf = (item) => (item.status === 'solved' ? 'solved' : item.status === 'waiting' ? 'waiting' : 'todo');
@@ -31,6 +32,8 @@ function Problem({ item, onShow }) {
       </div>
       <div className="tm-flags">
         {item.isNew && <Tag kind="info">New</Tag>}
+        {item.overdue && <Tag kind="bad">Overdue</Tag>}
+        {item.status === 'solved' && item.late && <Tag kind="warn">Late</Tag>}
         {item.status === 'solved' && <Tag kind="good" icon={Check}>Completed</Tag>}
         {(item.status === 'waiting' || item.status === 'rejected') && <StatusTag status={item.status} stage={item.stage} />}
         {item.status === 'open' && <Tag icon={Star}>{item.xp} XP when {item.auto ? 'solved' : 'confirmed'}</Tag>}
@@ -64,24 +67,23 @@ function byTopic(items, shown) {
     .filter((topic) => topic.rows.length);
 }
 
-function TopicPanel({ topic, only, onShow }) {
-  const done = topic.all.filter((item) => item.status === 'solved').length;
-  const fresh = topic.all.filter((item) => item.isNew).length;
-  // With no topics at all, the list is simply what was assigned.
-  const title = only ? 'Assigned to you' : topic.name ?? 'No topic';
-  return (
-    <section className="panel clay tm-panel cd-topic" aria-labelledby={`mine-${topic.id}`}>
-      <div className="cd-topic-head">
-        <div>
-          <h2 id={`mine-${topic.id}`}>{title}</h2>
-          {!only && <small>{done} of {topic.all.length} done</small>}
-        </div>
-        {!only && done === topic.all.length && <Tag kind="good" icon={Check}>Completed</Tag>}
-        {!only && done < topic.all.length && fresh > 0 && <Tag kind="info">{fresh} new</Tag>}
-      </div>
-      {topic.rows.map((item) => <Problem key={item.id} item={item} onShow={onShow} />)}
-    </section>
-  );
+/** The topic to start on: one with something new, else the first not finished, else the first. */
+const startOn = (topics) => (topics.find((t) => t.all.some((item) => item.isNew)) ?? topics.find((t) => t.all.some((item) => item.status !== 'solved')) ?? topics[0])?.id;
+
+/** One topic open at a time. `fold` is the chosen one (null for all closed); a hidden choice falls back. */
+function Topics({ topics, fold, onFold, onShow }) {
+  const opened = fold === null ? null : topics.some((t) => t.id === fold) ? fold : startOn(topics);
+  return topics.map((topic) => {
+    const done = topic.all.filter((item) => item.status === 'solved').length;
+    const fresh = topic.all.filter((item) => item.isNew).length;
+    const badge = done === topic.all.length ? <Tag kind="good" icon={Check}>Completed</Tag> : fresh > 0 ? <Tag kind="info">{fresh} new</Tag> : null;
+    return (
+      <TopicFold key={topic.id} id={`mine-${topic.id}`} title={topic.name ?? 'No topic'} note={`${done} of ${topic.all.length} done`} badge={badge}
+        open={opened === topic.id} onToggle={() => onFold(opened === topic.id ? null : topic.id)}>
+        {topic.rows.map((item) => <Problem key={item.id} item={item} onShow={onShow} />)}
+      </TopicFold>
+    );
+  });
 }
 
 export function Practice() {
@@ -89,6 +91,7 @@ export function Practice() {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState('mine');
   const [chip, setChip] = useState('all');
+  const [fold, setFold] = useState(undefined);
   const [connecting, setConnecting] = useState(false);
   const [panel, setPanel] = useState(null); // { kind: 'read' | 'upload' | 'sent', item }
   const [checking, setChecking] = useState(false);
@@ -167,7 +170,13 @@ export function Practice() {
               <div className="chips-row" role="group" aria-label="Which problems">
                 {CHIPS.map(([id, label]) => <button key={id} type="button" className="fchip" aria-pressed={chip === id} onClick={() => setChip(id)}>{label}<b>{counts[id]}</b></button>)}
               </div>
-              {byTopic(items, shown).map((topic) => <TopicPanel key={topic.id} topic={topic} only={items.every((item) => !item.topicId)} onShow={show} />)}
+              {items.some((item) => item.topicId) ? <Topics topics={byTopic(items, shown)} fold={fold} onFold={setFold} onShow={show} /> : shown.length > 0 && (
+                // With no topics at all, the list is simply what was assigned.
+                <section className="panel clay tm-panel" aria-labelledby="mine-heading">
+                  <h2 id="mine-heading">Assigned to you</h2>
+                  {shown.map((item) => <Problem key={item.id} item={item} onShow={show} />)}
+                </section>
+              )}
               {!shown.length && <p className="ex-note">Nothing here.</p>}
             </>
           )}

@@ -1,5 +1,6 @@
 // Which site a problem link belongs to, and how solves earn XP. Nothing here touches the network.
 import * as v from '../../lib/validate.js';
+import { dayOf } from '../rewards/rules.js';
 import { webAddress } from '../teams/learning.rules.js';
 
 export const CODING_XP = 15;
@@ -18,6 +19,9 @@ export const CHALLENGES = ['4-A', '50-A', '71-A', '158-A', '231-A'];
 export const PLATFORMS = { codeforces: 'Codeforces', leetcode: 'LeetCode', codechef: 'CodeChef', hackerrank: 'HackerRank', geeksforgeeks: 'GeeksforGeeks' };
 const HOSTS = { 'leetcode.com': 'leetcode', 'codechef.com': 'codechef', 'hackerrank.com': 'hackerrank', 'geeksforgeeks.org': 'geeksforgeeks' };
 const CODEFORCES_HOSTS = new Set(['codeforces.com', 'mirror.codeforces.com', 'm1.codeforces.com', 'm2.codeforces.com', 'm3.codeforces.com']);
+
+/** Done after its deadline day, as that day is counted at the college. */
+export const isLate = (due, moment, timeZone) => Boolean(due) && dayOf(moment, timeZone) > due;
 
 export const platformName = (problem) => {
   if (problem.platform === 'own') return 'Written problem';

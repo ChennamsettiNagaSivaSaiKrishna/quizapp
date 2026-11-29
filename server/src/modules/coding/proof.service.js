@@ -6,8 +6,8 @@ import { HttpError } from '../../lib/httpError.js';
 import { withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { webAddress } from '../teams/learning.rules.js';
-import { FACULTY_VIEWS, LEAD_VIEWS } from './proof.model.js';
-import { CODING_XP, platformName, readPictures, SHOT_DAYS, STUDENT_SHOT_BYTES } from './rules.js';
+import { FACULTY_VIEWS, LATE_VIEWS, LEAD_VIEWS } from './proof.model.js';
+import { CODING_XP, isLate, platformName, readPictures, SHOT_DAYS, STUDENT_SHOT_BYTES } from './rules.js';
 
 const notFound = (what) => new HttpError(404, 'not_found', `${what} not found`);
 const forbidden = (message) => new HttpError(403, 'forbidden', message);
@@ -18,7 +18,7 @@ const HOUR = 3_600_000;
 const wholeNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
-export function proofService({ db, model, coding, store }) {
+export function proofService({ db, model, coding, store, timeZone }) {
   const unlink = (names) => store.remove(names).catch((error) => console.error('could not remove a screenshot:', error.code || error.message));
 
   async function teamOf(user) {
@@ -27,9 +27,9 @@ export function proofService({ db, model, coding, store }) {
     return { ...team, memberIds: (await coding.activeStudents({ teamId: team.id })).map((m) => m.id) };
   }
 
-  /** One review list. `team` limits it to a lead's members, leaving the lead's own out. */
-  async function list(view, team = null, leadId = null) {
-    const views = team ? LEAD_VIEWS : FACULTY_VIEWS;
+  /** One review list. `team` limits it to a lead's members, leaving the lead's own out. `late` is faculty's late work. */
+  async function list(view, team = null, leadId = null, late = false) {
+    const views = team ? LEAD_VIEWS : late ? LATE_VIEWS : FACULTY_VIEWS;
     if (!Object.hasOwn(views, view)) throw v.bad('Choose which list');
     const userIds = team ? team.memberIds.filter((id) => id !== leadId) : null;
     const [rows, counts] = await Promise.all([model.review({ view: views[view], userIds, limit: LIST_MAX }), model.counts({ views, userIds })]);
@@ -64,6 +64,10 @@ export function proofService({ db, model, coding, store }) {
           title: row.title,
           platform: platformName(row),
           written: row.platform === 'own',
+          // Checked on Codeforces: there are no screenshots to look at.
+          auto: row.platform === 'codeforces',
+          late: Boolean(row.late),
+          due: row.due,
           proofUrl: row.proofUrl,
           note: row.note,
           reason: row.reason,
@@ -127,6 +131,7 @@ export function proofService({ db, model, coding, store }) {
       const pictures = readPictures(body?.pictures);
       const url = body?.url?.trim?.() ? webAddress(body.url, 'Link to your solution') : null;
       const note = v.text(body?.note, 'Note', { max: 500, required: false });
+      const late = isLate(await coding.dueOf(problemId, user.id), new Date(), timeZone);
 
       const total = pictures.reduce((sum, p) => sum + p.data.length, 0);
       if ((await model.storedBytes(user.id, problemId)) + total > STUDENT_SHOT_BYTES) {
@@ -150,7 +155,7 @@ export function proofService({ db, model, coding, store }) {
         }
         old = await withTransaction(db, async (connection) => {
           if ((await model.lock(connection, problemId, user.id))?.status === 'solved') throw conflict('This one is already confirmed');
-          await model.send(connection, problemId, user.id, { url, note }, wholeNow());
+          await model.send(connection, problemId, user.id, { url, note, late }, wholeNow());
           return model.replaceShots(connection, problemId, user.id, shots);
         });
       } catch (error) {
@@ -197,6 +202,7 @@ export function proofService({ db, model, coding, store }) {
     },
 
     waitingTotal: async () => (await model.counts({ views: FACULTY_VIEWS })).waiting,
+    lateTotal: async () => (await model.counts({ views: LATE_VIEWS })).waiting,
 
     /** How many wait in a lead's team, for the number on the tab. */
     async waitingFor(team, leadId) {

@@ -8,15 +8,24 @@ const ASSIGNED = 'EXISTS (SELECT 1 FROM coding_assignments a WHERE a.problem_id 
 // What each review list holds, and its order. A waiting solve needs the problem still assigned.
 const WAITING = `s.status = 'waiting' AND ${ASSIGNED}`;
 const OLDEST = 's.sent_at, s.problem_id, s.user_id';
-const DECIDED = {
-  confirmed: { where: "s.status = 'solved' AND s.decided_at IS NOT NULL", order: 's.decided_at DESC, s.problem_id, s.user_id' },
-  rejected: { where: "s.status = 'rejected'", order: 's.decided_at DESC, s.problem_id, s.user_id' },
+/** Confirmed and sent back; `late` limits them to late work (1) or the rest (0). */
+const decided = (late = null) => {
+  const only = late === null ? '' : ` AND s.late = ${late}`;
+  return {
+    confirmed: { where: `s.status = 'solved' AND s.decided_at IS NOT NULL${only}`, order: 's.decided_at DESC, s.problem_id, s.user_id' },
+    rejected: { where: `s.status = 'rejected'${only}`, order: 's.decided_at DESC, s.problem_id, s.user_id' },
+  };
 };
-/** The lists faculty see and the lists a team lead sees. `waiting` is always "waiting for you". */
+const DECIDED = decided();
+/** The lists faculty see, the late-work lists, and the lists a team lead sees. `waiting` is always "waiting for you". */
 export const FACULTY_VIEWS = {
-  waiting: { where: `${WAITING} AND NOT ${WITH_LEAD}`, order: OLDEST },
+  waiting: { where: `${WAITING} AND s.late = 0 AND NOT ${WITH_LEAD}`, order: OLDEST },
   leads: { where: `${WAITING} AND ${WITH_LEAD}`, order: OLDEST },
-  ...DECIDED,
+  ...decided(0),
+};
+export const LATE_VIEWS = {
+  waiting: { where: `${WAITING} AND s.late = 1`, order: OLDEST },
+  ...decided(1),
 };
 export const LEAD_VIEWS = {
   waiting: { where: `${WAITING} AND ${WITH_LEAD}`, order: OLDEST },
@@ -40,12 +49,12 @@ export function proofModel(db) {
       return row ?? null;
     },
 
-    async send(connection, problemId, userId, { url, note }, now) {
+    async send(connection, problemId, userId, { url, note, late }, now) {
       await connection.execute(
-        `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at) VALUES (?, ?, 'waiting', ?, ?, ?)
-         ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = ?, note = ?, sent_at = ?, reason = NULL, solved_at = NULL,
+        `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at, late) VALUES (?, ?, 'waiting', ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = ?, note = ?, sent_at = ?, late = ?, reason = NULL, solved_at = NULL,
                                  decided_by = NULL, decided_at = NULL, faculty_only = 0, lead_checked_by = NULL, lead_checked_at = NULL`,
-        [problemId, userId, url, note, now, url, note, now],
+        [problemId, userId, url, note, now, late ? 1 : 0, url, note, now, late ? 1 : 0],
       );
     },
 
@@ -106,7 +115,8 @@ export function proofModel(db) {
       const params = [];
       const scope = only(userIds, params);
       const [rows] = await db.execute(
-        `SELECT s.problem_id AS problemId, s.user_id AS userId, s.status, s.proof_url AS proofUrl, s.note, s.reason,
+        `SELECT s.problem_id AS problemId, s.user_id AS userId, s.status, s.late, s.proof_url AS proofUrl, s.note, s.reason,
+                (SELECT DATE_FORMAT(a.due_on, '%Y-%m-%d') FROM coding_assignments a WHERE a.problem_id = s.problem_id AND a.user_id = s.user_id) AS due,
                 s.sent_at AS sentAt, s.decided_at AS decidedAt, s.faculty_only AS facultyOnly,
                 d.name AS decidedBy, d.role AS decidedByRole, c.name AS checkedBy, s.lead_checked_at AS checkedAt,
                 u.name, u.reg_id AS regId, t.name AS team, p.title, p.platform, p.url

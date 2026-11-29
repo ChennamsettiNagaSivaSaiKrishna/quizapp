@@ -1899,10 +1899,10 @@ await check('faculty add problems by link or written, and assign from the list',
 
   for (const title of ['Watermelon', 'Even or odd']) {
     await page.getByRole('button', { name: `Assign ${title}` }).click();
-    await sheet(page).getByLabel('One team').check();
-    await sheet(page).getByRole('combobox', { name: 'Team' }).selectOption({ label: 'Team Orbit' });
+    await sheet(page).getByLabel('Teams', { exact: true }).check();
+    await sheet(page).getByLabel('Team Orbit', { exact: true }).check();
     await inside(sheet(page).locator('.sheet-body'), 'assign form');
-    await sheet(page).getByRole('button', { name: 'Assign', exact: true }).click();
+    await sheet(page).getByRole('button', { name: 'Assign to 1 team' }).click();
     await page.locator('.cd-problem', { hasText: title }).getByText('0 of 3 solved').waitFor();
   }
   await shot(page, 'coding-faculty');
@@ -2073,7 +2073,8 @@ await check('faculty see a copied file, confirm, and undo with the XP taken back
 
   await page.getByRole('tab', { name: 'Problems' }).click();
   await page.getByRole('button', { name: 'Even or odd', exact: true }).click();
-  await sheet(page).getByText('3 students have it').waitFor();
+  await sheet(page).getByText('Status: 3 students').waitFor();
+  await sheet(page).getByText('Edit the problem').click();
   await sheet(page).getByRole('textbox', { name: /^Problem/ }).fill('Print Even or Odd.');
   await sheet(page).getByRole('button', { name: 'Save changes' }).click();
   await until('the new text to be saved', async () => (await db.query("SELECT description FROM coding_problems WHERE title = 'Even or odd'"))[0][0].description === 'Print Even or Odd.');
@@ -2486,9 +2487,9 @@ await check('faculty keep problems under a topic: upload, assign all, add one la
   await topic.getByText('2 problems · not assigned yet').waitFor();
 
   await topic.getByRole('button', { name: 'Assign all of If statement' }).click();
-  await sheet(page).getByLabel('One team').check();
-  await sheet(page).getByRole('combobox', { name: 'Team' }).selectOption({ label: 'Falcons' });
-  await sheet(page).getByRole('button', { name: 'Assign', exact: true }).click();
+  await sheet(page).getByLabel('Teams', { exact: true }).check();
+  await sheet(page).getByLabel('Falcons', { exact: true }).check();
+  await sheet(page).getByRole('button', { name: 'Assign to 1 team' }).click();
   await topic.getByText('2 problems · 0 of 4 solved').waitFor();
 
   await topic.getByRole('button', { name: 'Add a problem to If statement' }).click();
@@ -2509,7 +2510,7 @@ await check('faculty keep problems under a topic: upload, assign all, add one la
   // Tapping anywhere on a row opens the problem; its Assign button still only assigns.
   const row = topic.locator('.cd-problem', { hasText: 'Pass or fail' });
   await row.locator('small').first().click();
-  await sheet(page).getByRole('button', { name: 'Save changes' }).waitFor();
+  await sheet(page).getByText('Edit the problem').click();
   assert.equal(await sheet(page).count(), 1);
   await sheet(page).getByRole('combobox', { name: 'Topic' }).selectOption('');
   await sheet(page).getByRole('button', { name: 'Save changes' }).click();
@@ -2577,6 +2578,115 @@ await check('tapping a quiz card opens it, for faculty and for students', async 
   await student.getByRole('button', { name: /^Done/ }).click();
   await student.locator('article.quiz').first().locator('.facts-row').click();
   await student.waitForURL(/\/student\/results\/\d+$/);
+  await done(student);
+});
+
+await check('topics open one at a time, several teams are chosen at once, and deadlines can be changed', async () => {
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/coding`);
+  for (const name of ['Alpha topic', 'Beta topic']) {
+    await page.getByRole('button', { name: 'New topic' }).click();
+    await sheet(page).getByLabel('Topic name').fill(name);
+    await sheet(page).getByRole('button', { name: 'Create topic' }).click();
+    await page.getByRole('button', { name, exact: true }).waitFor();
+    await page.getByRole('button', { name: `Add a problem to ${name}` }).click();
+    await sheet(page).getByRole('tab', { name: 'Write my own' }).click();
+    await sheet(page).getByLabel('Title').fill(`${name} problem`);
+    await sheet(page).getByLabel('Problem', { exact: true }).fill('Do it.');
+    await sheet(page).getByRole('button', { name: 'Add to my list' }).click();
+    await page.getByRole('button', { name: `${name} problem`, exact: true }).waitFor();
+  }
+  const fold = (name) => page.getByRole('button', { name, exact: true });
+  assert.equal(await fold('Beta topic').getAttribute('aria-expanded'), 'true');
+  assert.equal(await fold('Alpha topic').getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.getByRole('button', { name: 'Alpha topic problem', exact: true }).count(), 0, 'closed topics hide their problems');
+  await fold('Alpha topic').click();
+  await page.getByRole('button', { name: 'Alpha topic problem', exact: true }).waitFor();
+  assert.equal(await fold('Beta topic').getAttribute('aria-expanded'), 'false');
+  // Tapping anywhere on the heading works too.
+  await page.locator('.cd-topic', { has: fold('Beta topic') }).locator('.cd-topic-head small').click();
+  assert.equal(await fold('Beta topic').getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.getByRole('button', { name: 'Alpha topic problem', exact: true }).count(), 0);
+  await overflow(page);
+  await shot(page, 'accordion-faculty');
+
+  await page.getByRole('button', { name: 'Assign all of Beta topic' }).click();
+  await sheet(page).getByLabel('Teams', { exact: true }).check();
+  await sheet(page).getByRole('button', { name: 'Assign', exact: true }).click();
+  await sheet(page).getByText('Choose at least one team').waitFor();
+  await sheet(page).getByLabel('Falcons', { exact: true }).check();
+  await sheet(page).getByLabel('Herons', { exact: true }).check();
+  await sheet(page).getByLabel('Deadline (optional)').fill('2020-01-02');
+  await inside(sheet(page).locator('.sheet-body'), 'assign to teams');
+  await shot(page, 'assign-teams');
+  await sheet(page).getByRole('button', { name: 'Assign to 2 teams' }).click();
+  const row = page.locator('.cd-problem', { hasText: 'Beta topic problem' });
+  await row.getByText('0 of 3 solved · due 2 Jan').waitFor();
+  await row.getByText('3 overdue').waitFor();
+  await overflow(page);
+
+  await row.locator('small').first().click();
+  await sheet(page).getByText('Status: 3 students').waitFor();
+  await sheet(page).getByRole('button', { name: /^Overdue/ }).click();
+  assert.equal(await sheet(page).locator('.cd-student').count(), 3);
+  await inside(sheet(page).locator('.sheet-body'), 'status panel');
+  await shot(page, 'status-panel');
+  await sheet(page).getByLabel('Tick Ranked TMB001').check();
+  await sheet(page).getByLabel('Deadline', { exact: true }).fill('2030-03-04');
+  await sheet(page).getByRole('button', { name: 'Set for 1 ticked' }).click();
+  await until('one deadline to move', async () => (await db.query(
+    "SELECT COUNT(*) AS n FROM coding_assignments a JOIN coding_problems p ON p.id = a.problem_id WHERE p.title = 'Beta topic problem' AND a.due_on = '2030-03-04'",
+  ))[0][0].n === 1);
+  await sheet(page).getByRole('button', { name: /^All/ }).click();
+  await sheet(page).getByText(/due 4 Mar/).waitFor();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await inside(sheet(page).locator('.sheet-body'), 'status panel at 320');
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  await row.getByText('0 of 3 solved · dates vary').waitFor();
+  await overflow(page);
+  await done(page);
+});
+
+await check('late work is not accepted until faculty approve it in the Late work tab', async () => {
+  const id = await userId('TMB002');
+  const xp = async () => Number((await db.query('SELECT COALESCE(MAX(xp), 0) AS xp FROM user_xp WHERE user_id = ?', [id]))[0][0].xp);
+  const before = await xp();
+  const student = await asStudent('TMB002', 320);
+  await student.goto(`${origin}/student/coding`);
+  const mine = student.locator('.cd-mine', { hasText: 'Beta topic problem' });
+  await student.getByRole('button', { name: 'Beta topic', exact: true }).waitFor();
+  if (await student.getByRole('button', { name: 'Beta topic', exact: true }).getAttribute('aria-expanded') === 'false') await student.getByRole('button', { name: 'Beta topic', exact: true }).click();
+  await mine.getByText('Overdue').waitFor();
+  await overflow(student);
+  await student.getByRole('button', { name: 'I solved Beta topic problem' }).click();
+  await sheet(student).getByText(/This is late work/).waitFor();
+  await sheet(student).locator('input[type=file]').setInputFiles(small);
+  await sheet(student).locator('.cd-thumbs li').waitFor();
+  await sheet(student).getByRole('button', { name: 'Send for check' }).click();
+  await mine.getByText('Late: waiting for approval').waitFor();
+  await overflow(student);
+  await shot(student, 'late-student');
+  assert.equal(await xp(), before, 'no XP yet');
+
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/coding`);
+  await page.getByRole('tab', { name: 'Late work · 1' }).click();
+  const card = page.locator('.cd-card');
+  await card.getByText('Deadline was 2 Jan').waitFor();
+  await overflow(page);
+  await shot(page, 'late-faculty');
+  await page.getByRole('button', { name: 'Approve Beta topic problem for Ranked TMB002' }).click();
+  await page.getByText('No late work to approve.').waitFor();
+  await page.getByRole('button', { name: /^Approved/ }).click();
+  await page.locator('.cd-card', { hasText: 'Ranked TMB002' }).waitFor();
+  assert.equal(await xp(), before + 15);
+  await page.getByRole('tab', { name: 'Late work', exact: true }).waitFor();
+  await done(page);
+  await student.reload();
+  await student.getByRole('button', { name: 'Beta topic', exact: true }).waitFor();
+  if (await student.getByRole('button', { name: 'Beta topic', exact: true }).getAttribute('aria-expanded') === 'false') await student.getByRole('button', { name: 'Beta topic', exact: true }).click();
+  await mine.getByText('Completed').waitFor();
+  await mine.getByText('Late', { exact: true }).waitFor();
   await done(student);
 });
 

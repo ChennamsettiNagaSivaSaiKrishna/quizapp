@@ -1,5 +1,5 @@
 // Faculty: add a problem, assign it, and look at who has it.
-import { Plus, Send, Trash2 } from 'lucide-react';
+import { CalendarClock, Plus, Send, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { Sheet, SheetActions } from '../../components/Sheet.jsx';
@@ -7,7 +7,8 @@ import { ErrorNote, Field, plural } from '../../components/ui.jsx';
 import { sectionLabel, useSections } from '../classes/sections.js';
 import { StudentPicker } from '../quizzes/StudentPicker.jsx';
 import { Tag } from '../teams/parts.jsx';
-import { OpenLink, siteLine, StatusTag } from './parts.jsx';
+import { OpenLink, siteLine } from './parts.jsx';
+import { ProblemStatus } from './ProblemStatus.jsx';
 import { TopicChoice, topicBody } from './TopicChoice.jsx';
 
 /** A hint while typing; the server decides what the link really is. */
@@ -26,7 +27,7 @@ export function TopicName({ topic, onClose, onSaved }) {
     setError('');
     try {
       const saved = await api(topic ? `/coding/topics/${topic.id}` : '/coding/topics', { method: topic ? 'PATCH' : 'POST', body: { name } });
-      onSaved(topic ? `Renamed to ${saved.name}` : `Made the topic ${saved.name}`);
+      onSaved(topic ? `Renamed to ${saved.name}` : `Made the topic ${saved.name}`, saved);
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -103,12 +104,45 @@ export function AddProblem({ topics, topic = '', onClose, onAdded }) {
   );
 }
 
-const WHO = [['everyone', 'Everyone'], ['year', 'One year'], ['section', 'One section'], ['team', 'One team'], ['students', 'Chosen students']];
+const WHO = [['everyone', 'Everyone'], ['year', 'One year'], ['section', 'One section'], ['teams', 'Teams'], ['students', 'Chosen students']];
+
+/** One deadline for every problem of a topic, for everyone who has them. */
+export function TopicDeadline({ topic, onClose, onDone }) {
+  const [due, setDue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const apply = async (value) => {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/coding/topics/${topic.id}/deadline`, { method: 'POST', body: { due: value } });
+      onDone(value ? `Deadline set for ${topic.name}` : `Deadline removed from ${topic.name}`);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet title={`Deadline for ${topic.name}`} onClose={onClose} busy={busy}>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (due) apply(due); else setError('Choose a date'); }} noValidate>
+        <Field label="Deadline"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+        <p className="ex-note">It replaces the deadline of every problem in this topic, for everyone who has them.</p>
+        <button type="button" className="btn btn-soft btn-sm self-start" disabled={busy} onClick={() => window.confirm(`Remove the deadline from ${topic.name}?`) && apply(null)}>Remove deadline</button>
+        <ErrorNote>{error}</ErrorNote>
+        <SheetActions onCancel={onClose} busy={busy}>
+          <button type="submit" className="btn btn-primary clay" disabled={busy}><CalendarClock aria-hidden="true" />Set deadline</button>
+        </SheetActions>
+      </form>
+    </Sheet>
+  );
+}
 
 export function AssignProblem({ problem, topic, onClose, onDone }) {
   const [to, setTo] = useState('everyone');
   const [year, setYear] = useState('');
-  const [teamId, setTeamId] = useState('');
+  const [teamIds, setTeamIds] = useState(() => new Set());
   const [teams, setTeams] = useState([]);
   const [sectionId, setSectionId] = useState('');
   const sections = useSections();
@@ -125,18 +159,18 @@ export function AssignProblem({ problem, topic, onClose, onDone }) {
     event.preventDefault();
     if (to === 'year' && !year) return setError('Choose a year');
     if (to === 'section' && !sectionId) return setError('Choose a section');
-    if (to === 'team' && !teamId) return setError('Choose a team');
+    if (to === 'teams' && !teamIds.size) return setError('Choose at least one team');
     if (to === 'students' && !studentIds.length) return setError('Choose students');
     setBusy(true);
     setError('');
     try {
-      const body = { to, due, ...(to === 'year' ? { year } : {}), ...(to === 'section' ? { sectionId } : {}), ...(to === 'team' ? { teamId } : {}), ...(to === 'students' ? { studentIds } : {}) };
+      const body = { to, due, ...(to === 'year' ? { year } : {}), ...(to === 'section' ? { sectionId } : {}), ...(to === 'teams' ? { teamIds: [...teamIds] } : {}), ...(to === 'students' ? { studentIds } : {}) };
       if (topic) {
         const result = await api(`/coding/topics/${topic.id}/assign`, { method: 'POST', body });
-        onDone(result.added ? `Gave ${plural(result.problems, 'problem')} to ${plural(result.students, 'student')}` : 'They already have them');
+        onDone(result.added ? `Gave ${plural(result.problems, 'problem')} to ${plural(result.students, 'student')}` : due ? 'They already had them; the deadline is updated' : 'They already have them');
       } else {
         const result = await api(`/coding/problems/${problem.id}/assign`, { method: 'POST', body });
-        onDone(result.added ? `Assigned to ${plural(result.added, 'more student')}` : 'They already have it');
+        onDone(result.added ? `Assigned to ${plural(result.added, 'more student')}` : due ? 'They already had it; the deadline is updated' : 'They already have it');
       }
     } catch (err) {
       setError(err.message);
@@ -168,20 +202,32 @@ export function AssignProblem({ problem, topic, onClose, onDone }) {
             </select>
           </Field>
         )}
-        {to === 'team' && (
-          <Field label="Team">
-            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-              <option value="">Choose a team</option>
-              {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-            </select>
-          </Field>
+        {to === 'teams' && (
+          <fieldset className="tm-pickers cd-teams">
+            <legend>Which teams ({teamIds.size} chosen)</legend>
+            {!teams.length && <p className="ex-note">There are no teams yet.</p>}
+            {teams.length > 1 && (
+              <label className="check">
+                <input type="checkbox" checked={teamIds.size === teams.length} onChange={(e) => setTeamIds(new Set(e.target.checked ? teams.map((t) => t.id) : []))} />All teams
+              </label>
+            )}
+            {teams.map((team) => (
+              <label key={team.id} className="check">
+                <input type="checkbox" checked={teamIds.has(team.id)} onChange={() => setTeamIds((now) => {
+                  const next = new Set(now);
+                  if (!next.delete(team.id)) next.add(team.id);
+                  return next;
+                })} />{team.name}
+              </label>
+            ))}
+          </fieldset>
         )}
         {to === 'students' && <StudentPicker chosen={studentIds} onChange={setStudentIds} />}
-        <Field label="Due (optional)"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+        <Field label="Deadline (optional)"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
         <p className="ex-note">Students who join later do not get it by themselves. Assigning again adds only those who do not have it.</p>
         <ErrorNote>{error}</ErrorNote>
         <SheetActions onCancel={onClose} busy={busy}>
-          <button type="submit" className="btn btn-primary clay" disabled={busy}><Send aria-hidden="true" />Assign</button>
+          <button type="submit" className="btn btn-primary clay" disabled={busy}><Send aria-hidden="true" />{to === 'teams' && teamIds.size ? `Assign to ${plural(teamIds.size, 'team')}` : 'Assign'}</button>
         </SheetActions>
       </form>
     </Sheet>
@@ -227,6 +273,10 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
     await api(`${base}/unassign`, { method: 'POST', body });
     setData(await api(base));
   });
+  const deadline = (body) => run(async () => {
+    await api(`${base}/deadline`, { method: 'POST', body });
+    setData(await api(base));
+  });
   const remove = () => {
     if (!window.confirm('Remove this problem from your list? Students lose it and their record of it. XP already earned stays.')) return;
     run(async () => {
@@ -243,32 +293,26 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
         <>
           <p className="ex-note">{siteLine(data.problem)}</p>
           <div className="tm-actions"><OpenLink item={data.problem} /></div>
-          <form className="form" onSubmit={change} noValidate>
-            <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} /></Field>
-            <label className="field">
-              {data.problem.written ? 'Problem' : 'Description (optional)'}
-              <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={data.problem.written ? 7 : 3} />
-            </label>
-            {topics.length > 0 && (
-              <Field label="Topic">
-                <select value={topicId} onChange={(e) => setTopicId(e.target.value)}>
-                  <option value="">No topic</option>
-                  {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
-                </select>
-              </Field>
-            )}
-            <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? '') && topicId === String(data.problem.topicId ?? ''))}>Save changes</button>
-          </form>
-          <h3 className="tm-sub">{plural(data.students.length, 'student')} have it</h3>
-          <ul className="tm-thread">
-            {data.students.map((student) => (
-              <li key={student.id} className="tm-box cd-student">
-                <span>{student.name}<small>{student.regId}</small></span>
-                <StatusTag status={student.status} />
-                <button type="button" className="icon-btn danger" disabled={busy} onClick={() => unassign({ studentIds: [student.id] })} aria-label={`Take it back from ${student.name}`}><Trash2 /></button>
-              </li>
-            ))}
-          </ul>
+          <details className="cd-edit">
+            <summary>Edit the problem</summary>
+            <form className="form" onSubmit={change} noValidate>
+              <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} /></Field>
+              <label className="field">
+                {data.problem.written ? 'Problem' : 'Description (optional)'}
+                <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={data.problem.written ? 7 : 3} />
+              </label>
+              {topics.length > 0 && (
+                <Field label="Topic">
+                  <select value={topicId} onChange={(e) => setTopicId(e.target.value)}>
+                    <option value="">No topic</option>
+                    {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
+                  </select>
+                </Field>
+              )}
+              <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? '') && topicId === String(data.problem.topicId ?? ''))}>Save changes</button>
+            </form>
+          </details>
+          <ProblemStatus students={data.students} busy={busy} onDeadline={deadline} onTakeBack={(id) => unassign({ studentIds: [id] })} />
           <div className="tm-actions">
             {data.students.length > 0 && (
               <button type="button" className="btn btn-soft btn-sm" disabled={busy} onClick={() => window.confirm('Take this problem back from everyone?') && unassign({ all: true })}>Take back from everyone</button>

@@ -13,7 +13,7 @@ export function codingRoutes(coding, proof) {
   const router = Router();
   const id = (req) => v.id(req.params.id, 'Problem');
   const student = (req) => v.id(req.params.userId, 'Student');
-  router.get('/review', async (req, res) => res.json(await proof.list(String(req.query.view ?? 'waiting'))));
+  router.get('/review', async (req, res) => res.json(await proof.list(String(req.query.view ?? 'waiting'), null, null, req.query.late === '1')));
   router.get('/shots/:id', (req, res) => sendPicture(req, res, proof));
   router.get('/', async (req, res) => res.json(await coding.list()));
   const topic = (req) => v.id(req.params.id, 'Topic');
@@ -24,6 +24,7 @@ export function codingRoutes(coding, proof) {
     res.status(204).end();
   });
   router.post('/topics/:id/assign', async (req, res) => res.json(await coding.assignTopic(req.user, topic(req), req.body)));
+  router.post('/topics/:id/deadline', async (req, res) => res.json(await coding.topicDeadline(topic(req), req.body)));
   router.post('/problems', async (req, res) => res.status(201).json(await coding.add(req.user, req.body)));
   // Two hundred written problems are bigger than an ordinary request; parsed only after the role check.
   router.post('/problems/upload', express.json({ limit: '2mb' }), async (req, res) => res.json(await coding.upload(req.user, req.body)));
@@ -35,6 +36,7 @@ export function codingRoutes(coding, proof) {
   });
   router.post('/problems/:id/assign', async (req, res) => res.json(await coding.assign(req.user, id(req), req.body)));
   router.post('/problems/:id/unassign', async (req, res) => res.json(await coding.unassign(id(req), req.body)));
+  router.post('/problems/:id/deadline', async (req, res) => res.json(await coding.deadline(id(req), req.body)));
   router.post('/problems/:id/solves/:userId', async (req, res) => {
     await proof.decide(req.user.id, id(req), student(req), req.body);
     res.status(204).end();

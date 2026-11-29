@@ -6,9 +6,11 @@ import { HttpError } from '../../lib/httpError.js';
 import { isDuplicate, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { sectionLabel } from '../classes/placement.js';
+import { dayOf } from '../rewards/rules.js';
 import { day } from '../teams/rules.js';
 import {
-  CHALLENGE_MS, CHALLENGES, challengeUrl, CODING_XP, codeforcesKey, description as readDescription, handle as readHandle, MAX_PROBLEMS, platformName, readProblemLink, solvedFrom,
+  CHALLENGE_MS, CHALLENGES, challengeUrl, CODING_XP, codeforcesKey, description as readDescription, handle as readHandle, isLate, MAX_PROBLEMS, platformName,
+  readProblemLink, solvedFrom,
 } from './rules.js';
 
 const notFound = (what) => new HttpError(404, 'not_found', `${what} not found`);
@@ -56,8 +58,19 @@ function assignedWords(rows) {
   return [to, by].filter(Boolean).join(' ');
 }
 
-export function codingService({ db, model, codeforces, proof }) {
+export function codingService({ db, model, codeforces, proof, timeZone }) {
   const verifiedAt = new Map(); // userId -> last try at proving a name
+
+  /** Past its deadline and still to be done. */
+  const overdue = (row, today) => Boolean(row.due) && row.due < today && (!row.status || row.status === 'rejected');
+  const today = () => dayOf(new Date(), timeZone);
+
+  /** After a deadline moves, waiting work that is no longer late goes back to the ordinary checks. */
+  async function unlate(problemIds) {
+    for (const row of await model.lateWaiting(problemIds)) {
+      if (!isLate(row.due, row.sentAt, timeZone)) await model.onTime(row.problemId, row.userId);
+    }
+  }
 
   async function problemIn(problemId) {
     const problem = await model.problem(problemId);
@@ -74,8 +87,15 @@ export function codingService({ db, model, codeforces, proof }) {
     if (open.length) {
       const submissions = await codeforces.submissions(held.handle, 50);
       for (const problem of open) {
+        // Faculty took this one back; only they decide it now.
+        if (problem.facultyOnly) continue;
         const found = solvedFrom(submissions, problem.problemKey, problem.createdAt);
         if (!found) continue;
+        // Late work gets its XP from faculty. One already waiting or sent back is left as it is.
+        if (found.earns && isLate(problem.due, found.at, timeZone)) {
+          if (!problem.status) await model.lateSolve(problem.id, userId, found.at);
+          continue;
+        }
         await withTransaction(db, async (connection) => {
           await model.markSolved(connection, problem.id, userId, found.at);
           if (found.earns && (await model.award(connection, userId, problem.problemKey, CODING_XP, new Date()))) earned += 1;
@@ -129,6 +149,7 @@ export function codingService({ db, model, codeforces, proof }) {
     const [rows, held, xp, team, shots] = await Promise.all([
       model.mine(user.id), model.handle(user.id), model.codingXp(user.id), leadView(user.id), proof.mine(user.id),
     ]);
+    const day = today();
     return {
       handle: handleView(held),
       xpEarned: xp,
@@ -136,12 +157,14 @@ export function codingService({ db, model, codeforces, proof }) {
       items: rows.map((row) => ({
         ...shape(row),
         due: row.due,
+        overdue: overdue(row, day),
+        late: Boolean(row.late),
         from: row.assignedBy === user.id ? 'you' : row.fromName ?? 'your faculty',
         fromLead: row.fromRole === 'student',
         status: row.status ?? 'open',
         isNew: !row.status && Date.now() - row.givenAt.getTime() < NEW_MS,
-        // Who a waiting one is with: 'lead' or 'faculty'.
-        stage: row.status === 'waiting' ? (Number(row.withLead) ? 'lead' : 'faculty') : null,
+        // Who a waiting one is with: 'lead', 'faculty', or faculty as 'late' work.
+        stage: row.status !== 'waiting' ? null : row.late ? 'late' : Number(row.withLead) ? 'lead' : 'faculty',
         earned: Number(row.earned ?? 0),
         proofUrl: row.proofUrl,
         note: row.note,
@@ -187,8 +210,19 @@ export function codingService({ db, model, codeforces, proof }) {
   const topicName = (body) => v.text(body?.name, 'Topic name', { max: 80 });
   const nameTaken = (error) => (isDuplicate(error) ? conflict('A topic with that name already exists') : error);
 
-  /** The students a choice such as "year 2" or "these people" stands for, and how it is recorded. */
+  /** One team's students, and how the assignment is recorded for them. */
+  async function teamGroup(teamId) {
+    const name = await model.teamName(teamId);
+    if (!name) throw notFound('Team');
+    return { students: await model.activeStudents({ teamId }), via: `team:${name}` };
+  }
+
+  /**
+   * The students a choice such as "year 2" or "these teams" stands for, in groups that each record how
+   * they got it, and all their ids.
+   */
   async function chosen(body) {
+    let groups = null;
     let students;
     let via;
     if (body?.to === 'everyone') {
@@ -206,33 +240,68 @@ export function codingService({ db, model, codeforces, proof }) {
       students = await model.activeStudents({ sectionId });
       via = `section:${sectionLabel(section.year, section.name)}`;
     } else if (body?.to === 'team') {
-      const teamId = v.id(body.teamId, 'Team');
-      const name = await model.teamName(teamId);
-      if (!name) throw notFound('Team');
-      students = await model.activeStudents({ teamId });
-      via = `team:${name}`;
+      groups = [await teamGroup(v.id(body.teamId, 'Team'))];
+    } else if (body?.to === 'teams') {
+      groups = await Promise.all(v.idList(body.teamIds).map(teamGroup));
     } else if (body?.to === 'students') {
       const ids = v.idList(body.studentIds);
       students = await model.activeStudents({ ids });
       if (students.length !== ids.length) throw v.bad('Only active students can be chosen');
       via = 'chosen';
     } else throw v.bad('Choose who gets it');
-    if (!students.length) throw v.bad('No students match that choice');
-    return { ids: students.map((s) => s.id), via };
+    groups = (groups ?? [{ students, via }]).filter((group) => group.students.length).map((group) => ({ ids: group.students.map((s) => s.id), via: group.via }));
+    if (!groups.length) throw v.bad('No students match that choice');
+    return { groups, ids: [...new Set(groups.flatMap((group) => group.ids))] };
+  }
+
+  /** Gives each problem to each group, inside one transaction. Returns how many were new. */
+  async function give(user, problemIds, groups, due) {
+    const added = await withTransaction(db, async (connection) => {
+      let sum = 0;
+      for (const problemId of problemIds) {
+        for (const { ids, via } of groups) sum += await model.assign(connection, problemId, ids, user.id, via, due);
+      }
+      return sum;
+    });
+    if (due) await unlate(problemIds);
+    return added;
+  }
+
+  /** Sets or removes the deadline of problems, for everyone who has them or only the students named. */
+  async function moveDeadline(problemIds, body) {
+    if (body?.due === undefined) throw v.bad('Choose a date, or remove the deadline');
+    const due = day(body.due);
+    const userIds = body.studentIds === undefined ? null : v.idList(body.studentIds);
+    const changed = await withTransaction(db, async (connection) => {
+      let sum = 0;
+      for (const problemId of problemIds) sum += await model.setDue(connection, problemId, due, userIds);
+      return sum;
+    });
+    await unlate(problemIds);
+    return { changed };
   }
 
   return {
     /* ---------- Faculty ---------- */
     async list() {
-      const [problems, assigned, toCheck, topics] = await Promise.all([model.problems(), model.assignments(), proof.waitingTotal(), model.topics()]);
+      const [problems, assigned, toCheck, late, topics] = await Promise.all([
+        model.problems(), model.assignments(), proof.waitingTotal(), proof.lateTotal(), model.topics(),
+      ]);
+      const day = today();
       return {
         xpEach: CODING_XP,
         toCheck,
+        late,
         topics,
         problems: problems.map((problem) => {
           const rows = assigned.filter((row) => row.problemId === problem.id);
+          const dues = new Set(rows.map((row) => row.due));
           return {
             ...shape(problem),
+            // One deadline for all who have it, or none; `datesVary` when they differ.
+            due: dues.size === 1 ? [...dues][0] : null,
+            datesVary: dues.size > 1,
+            overdue: rows.filter((row) => overdue(row, day)).length,
             assigned: rows.length,
             solved: rows.filter((row) => row.status === 'solved').length,
             waiting: rows.filter((row) => row.status === 'waiting').length,
@@ -245,9 +314,13 @@ export function codingService({ db, model, codeforces, proof }) {
     async detail(problemId) {
       const problem = await problemIn(problemId);
       const rows = await model.assignments({ problemId });
+      const day = today();
       return {
         problem: shape(problem),
-        students: rows.map((row) => ({ id: row.userId, name: row.name, regId: row.regId, status: row.status ?? 'open', due: row.due, solvedAt: row.solvedAt })),
+        students: rows.map((row) => ({
+          id: row.userId, name: row.name, regId: row.regId, team: row.team, status: row.status ?? 'open',
+          due: row.due, overdue: overdue(row, day), late: Boolean(row.late), solvedAt: row.solvedAt,
+        })),
       };
     },
 
@@ -284,13 +357,22 @@ export function codingService({ db, model, codeforces, proof }) {
       const problems = await model.topicProblems(topicId);
       if (!problems.length) throw v.bad('This topic has no problems yet');
       const due = day(body?.due);
-      const { ids, via } = await chosen(body);
-      const added = await withTransaction(db, async (connection) => {
-        let sum = 0;
-        for (const problemId of problems) sum += await model.assign(connection, problemId, ids, user.id, via, due);
-        return sum;
-      });
+      const { groups, ids } = await chosen(body);
+      const added = await give(user, problems, groups, due);
       return { added, students: ids.length, problems: problems.length };
+    },
+
+    /** One deadline for every problem of a topic. */
+    async topicDeadline(topicId, body) {
+      if (!(await model.topic(topicId))) throw notFound('Topic');
+      const problems = await model.topicProblems(topicId);
+      if (!problems.length) throw v.bad('This topic has no problems yet');
+      return moveDeadline(problems, body);
+    },
+
+    async deadline(problemId, body) {
+      await problemIn(problemId);
+      return moveDeadline([problemId], body);
     },
 
     /**
@@ -386,9 +468,8 @@ export function codingService({ db, model, codeforces, proof }) {
     async assign(user, problemId, body) {
       await problemIn(problemId);
       const due = day(body?.due);
-      const { ids, via } = await chosen(body);
-      const added = await withTransaction(db, (connection) => model.assign(connection, problemId, ids, user.id, via, due));
-      return { added, total: ids.length };
+      const { groups, ids } = await chosen(body);
+      return { added: await give(user, [problemId], groups, due), total: ids.length };
     },
 
     async unassign(problemId, body) {
@@ -452,7 +533,9 @@ export function codingService({ db, model, codeforces, proof }) {
       const ids = v.idList(body?.studentIds);
       await leading(user, ids);
       await problemIn(problemId);
-      await withTransaction(db, (connection) => model.assign(connection, problemId, ids, user.id, 'lead', day(body?.due)));
+      const due = day(body?.due);
+      await withTransaction(db, (connection) => model.assign(connection, problemId, ids, user.id, 'lead', due));
+      if (due) await unlate([problemId]);
       return mine(user);
     },
 
