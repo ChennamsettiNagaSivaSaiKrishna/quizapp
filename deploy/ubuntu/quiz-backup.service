@@ -1,0 +1,9 @@
+[Unit]
+Description=Quiz app backup
+After=mariadb.service mysql.service
+
+[Service]
+Type=oneshot
+User=quiz
+WorkingDirectory=/opt/quiz
+ExecStart=/usr/bin/node deploy/backup.mjs

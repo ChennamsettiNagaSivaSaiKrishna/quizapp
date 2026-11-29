@@ -1,0 +1,64 @@
+/* Coding practice. Rows reuse the team screens' lines, tags and bars. */
+.cd-problem > div:first-of-type { flex: 2 1 200px }
+.cd-problem > div.tm-person { flex: 1 1 130px }
+.cd-problem > .btn { flex: none }
+
+.cd-mine > div:first-of-type { flex: 1 1 220px }
+.cd-mine > .tm-flags, .cd-mine > .tm-actions { flex: 0 1 auto }
+.cd-mine a.btn { text-decoration: none }
+.tm-flags .tm-tag { white-space: normal }
+
+.cd-proof { display: block; font-size: 12px; overflow-wrap: anywhere }
+.cd-decide { flex: none }
+.cd-reason { display: flex; gap: 8px; flex-wrap: wrap; flex: 1 1 260px }
+.cd-reason .input-wrap { flex: 1 1 160px; height: 36px }
+
+.cd-student { display: flex; align-items: center; gap: 10px }
+.cd-student > span:first-child { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere }
+.cd-student small { display: block }
+
+.cd-teamhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap }
+.cd-teamhead h2 { min-width: 0; overflow-wrap: anywhere }
+.cd-who ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px }
+.cd-who li { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 13px }
+.cd-who li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.cd-who .icon-btn { width: 30px; height: 30px; flex: none }
+
+/* Screenshot proof */
+.tabs.cd-tabs button { padding: 0 14px }
+.cd-short { display: none }
+.cd-kind { align-self: stretch }
+.cd-kind button { flex: 1 }
+.cd-text { margin: 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere }
+.cd-inline { width: 14px; height: 14px; vertical-align: -2px }
+.cd-big { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line) }
+
+.cd-drop { position: relative; border: 2px dashed color-mix(in srgb, var(--ink) 22%, transparent); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; font-size: 14px; font-weight: 600; cursor: pointer }
+.cd-drop:focus-within { outline: 2px solid var(--acc); outline-offset: 2px }
+.cd-drop svg { width: 22px; height: 22px; color: var(--accink) }
+.cd-drop small { font-weight: 400; font-size: 12px; color: var(--mute) }
+.cd-thumbs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px }
+.cd-thumbs li { position: relative; width: 112px }
+.cd-thumbs img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 10px; border: 1px solid var(--line) }
+.cd-thumbs button { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border: 0; border-radius: 50%; display: grid; place-items: center; padding: 0; background: #000b; color: #fff; cursor: pointer }
+.cd-thumbs svg { width: 14px; height: 14px }
+
+.cd-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; align-items: start }
+.cd-card { --cr: var(--r-card); border: 1px solid var(--edge); padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.cd-pic { position: relative; display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 10px }
+.cd-pic img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 10px; border: 1px solid var(--line) }
+.cd-pic b { position: absolute; right: 8px; bottom: 8px; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #000b; color: #fff }
+.cd-nopic { margin: 0; aspect-ratio: 16 / 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px; text-align: center; font-size: 12px; color: var(--mute); border: 1px dashed var(--line); border-radius: 10px }
+.cd-nopic svg { width: 22px; height: 22px }
+.cd-who-sent { min-width: 0 }
+.cd-who-sent strong { display: block; font-size: 14px; overflow-wrap: anywhere }
+.cd-who-sent small { display: block; font-size: 12px; color: var(--mute); overflow-wrap: anywhere }
+.cd-note { margin: 0; font-size: 13px; color: var(--ink2); overflow-wrap: anywhere }
+.cd-card .tm-tag { white-space: normal; overflow-wrap: anywhere }
+
+@media (max-width: 479px) {
+  .cd-long { display: none }
+  .cd-short { display: inline }
+  .tabs.cd-tabs { align-self: stretch }
+  .tabs.cd-tabs button { flex: 1 1 auto; padding: 0 8px }
+}

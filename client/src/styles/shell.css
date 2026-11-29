@@ -1,0 +1,107 @@
+/* App shell: soft sidebar on the left, glass top bar, glass bottom bar on phones. */
+.shell { display: grid; grid-template-columns: var(--sbw) minmax(0, 1fr); min-height: 100dvh }
+.shell.collapsed { --sbw: 88px }
+
+.sidebar {
+  position: sticky; top: 0; height: 100dvh; padding: 20px 16px; display: flex; flex-direction: column; gap: 6px;
+  background: var(--bg); border-right: 1px solid var(--line); z-index: 10;
+  padding-left: max(16px, env(safe-area-inset-left));
+}
+.sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 20px }
+.nav { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; scrollbar-width: thin; margin: 0 -8px; padding: 4px 8px 12px }
+.nav-item {
+  height: 42px; min-height: 34px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--r-ctl);
+  color: var(--ink2); font-weight: 500; font-size: 14px; text-decoration: none; transition: color .16s var(--ease);
+}
+.nav-item svg { width: 18px; height: 18px; color: var(--mute); flex: none }
+.nav-item:hover { color: var(--ink) }
+/* The selected item (it also carries .clay): in dark mode an accent-filled bar, in light mode pressed
+   into the pane with soft shadows. */
+.nav-item.active { --cb: var(--acc); --cr: var(--r-ctl); color: var(--onacc); font-weight: 600 }
+.nav-item.active svg { color: var(--onacc) }
+:root:not(.dark) .sidebar .nav-item.active.clay {
+  color: var(--accink); background: color-mix(in srgb, var(--bg), var(--ink) 2%);
+  border: 1px solid #ffffffb3; padding-left: 11px; padding-right: 11px;
+  box-shadow: inset 3px 3px 7px rgba(46, 34, 66, .17), inset -3px -3px 7px #fff;
+}
+:root:not(.dark) .sidebar .nav-item.active svg { color: var(--accink) }
+.nav-item .count { margin-left: auto; font-size: 11px; font-weight: 700; color: #fff; background: color-mix(in srgb, var(--bad), #000 14%); border-radius: 6px; padding: 0 6px; line-height: 18px }
+:root.dark .nav-item.active .count { background: var(--onacc); color: var(--acc) }
+.sidebar-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 18px }
+.avatar { --cb: color-mix(in srgb, var(--acc) 20%, var(--surface)); --cr: 50%;
+  width: 38px; height: 38px; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--accink); flex: none }
+.who { flex: 1; min-width: 0; line-height: 1.25 }
+.who strong { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.who span { font: 12px var(--fm); color: var(--mute) }
+
+.shell.collapsed .sidebar .label, .shell.collapsed .who, .shell.collapsed .sidebar-head .brand-name, .shell.collapsed .nav-item .count { display: none }
+.shell.collapsed .nav-item { justify-content: center; padding: 0 }
+.shell.collapsed .sidebar-head { flex-direction: column }
+.shell.collapsed .sidebar-foot { flex-direction: column; padding: 10px 6px }
+
+.main { position: relative; min-width: 0; padding: 0 32px 48px; display: flex; flex-direction: column; gap: 28px; padding-right: max(32px, env(safe-area-inset-right)) }
+.content { width: 100%; max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px }
+
+.topbar { position: sticky; top: 12px; z-index: 20; margin: 12px -12px 0; padding: 8px 8px 8px 20px; border-radius: 20px; display: flex; align-items: center; gap: 12px; min-height: 58px }
+.topbar .role { font-weight: 600; flex: 1 }
+.topbar .phone-brand { display: none; flex: 1 }
+.topbar-tools { display: flex; gap: 10px; align-items: center; position: relative }
+
+.page-head { display: flex; justify-content: space-between; align-items: end; gap: 16px; flex-wrap: wrap }
+.page-title { font: 500 38px/1.1 var(--fd); margin-top: 2px; text-wrap: balance }
+
+/* Theme menu */
+.theme-menu { position: absolute; right: 0; top: calc(100% + 12px); width: min(320px, calc(100vw - 32px)); border-radius: 24px; padding: 18px;
+  display: flex; flex-direction: column; gap: 14px; z-index: 40; transform-origin: top right; animation: rise .2s var(--ease) }
+.theme-menu.up { top: auto; bottom: calc(100% + 12px); transform-origin: bottom right }
+/* Solid: it sits inside the glass top bar, where it cannot blur the page behind, so text would show through. */
+.theme-menu.glass { background: var(--surface) }
+.theme-menu-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600 }
+.theme-menu-head .icon-btn { width: 32px; height: 32px }
+/* Scrolls inside the menu, so it stays on screen however many themes there are. The padding leaves room for
+   the ring round the chosen one. */
+.chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 6px; max-height: clamp(150px, calc(100dvh - 270px), 340px); overflow-y: auto; padding: 5px; margin: -5px; overscroll-behavior: contain; scrollbar-width: thin }
+.chip { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--ink2); background: none; border: 0; padding: 0 }
+.chip .ball { --cr: 50%; width: 44px; height: 44px; display: grid; place-items: center; overflow: hidden; color: var(--ink) }
+.chip .ball svg { width: 18px; height: 18px; opacity: 0 }
+.chip[aria-pressed="true"] { color: var(--ink); font-weight: 600 }
+.chip[aria-pressed="true"] .ball { outline: 2px solid var(--accink); outline-offset: 2px }
+.chip[aria-pressed="true"] .ball svg { opacity: 1 }
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px }
+.segmented button { height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--ink2); font-weight: 500; font-size: 13px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px }
+.segmented button svg { width: 16px; height: 16px }
+.segmented button[aria-pressed="true"] { background: var(--raised-bg); color: var(--ink); box-shadow: var(--neu-raise) }
+@keyframes rise { from { opacity: 0; transform: translateY(-6px) scale(.98) } to { opacity: 1; transform: none } }
+
+/* Phone bottom bar */
+.phone-nav { display: none; position: fixed; z-index: 30; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom)); height: 68px; border-radius: 24px; grid-template-columns: repeat(5, auto); justify-content: space-between; align-items: center; padding: 0 10px }
+.phone-tab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--mute); text-decoration: none; min-width: 0 }
+.phone-tab .ic { width: 42px; height: 28px; border-radius: 12px; display: grid; place-items: center }
+.phone-tab svg { width: 20px; height: 20px }
+.phone-tab.active { color: var(--accink) }
+.phone-tab.active .ic { --cb: var(--acc); --cr: 12px; color: var(--onacc) }
+
+/* Tablet: compact sidebar */
+@media (max-width: 1023px) {
+  .shell { --sbw: 88px }
+  .shell .sidebar .label, .shell .who, .shell .sidebar-head .brand-name, .shell .nav-item .count, .shell .collapse-btn { display: none }
+  .shell .nav-item { justify-content: center; padding: 0 }
+  .shell .sidebar-foot { flex-direction: column; padding: 10px 6px }
+}
+/* Phone: bottom bar instead of the sidebar */
+@media (max-width: 767px) {
+  .shell { grid-template-columns: minmax(0, 1fr) }
+  .sidebar { display: none }
+  .phone-nav { display: grid }
+  .main { padding: 0 max(16px, env(safe-area-inset-right)) calc(112px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); gap: 20px }
+  .topbar { margin: 10px -6px 0; top: 10px; padding-left: 12px }
+  .topbar .role { display: none }
+  .topbar .phone-brand { display: flex }
+  .page-title { font-size: 30px }
+}
+
+/* A long name or title with no spaces wraps instead of widening the page. */
+.page-head > div { min-width: 0 }
+.page-head .eyebrow, .page-head .page-title { overflow-wrap: anywhere }

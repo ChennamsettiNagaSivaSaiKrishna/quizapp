@@ -1,0 +1,419 @@
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { createApp } from '../src/app.js';
+import { createCodeforces } from '../src/modules/coding/codeforces.js';
+import { codeforcesKey, handle, readProblemLink, solvedFrom } from '../src/modules/coding/rules.js';
+import { addUser, post, setup, signedIn } from './helpers.js';
+
+let app;
+let db;
+let shotDir;
+let faculty;
+const ids = {};
+const agents = {};
+// STU001 leads Orbit with STU002. STU003 is in no team. STU004 leads another team. STU003 is in year 3.
+const STUDENTS = ['STU001', 'STU002', 'STU003', 'STU004'];
+let orbit;
+const problems = {};
+
+/* A stand-in for Codeforces, so tests never call the real site. */
+const submissions = new Map(); // handle -> list
+let down = false;
+const codeforces = {
+  async submissions(name) {
+    if (down) throw Object.assign(new Error('Codeforces could not be reached'), { code: 'codeforces', status: 502 });
+    return submissions.get(name.toLowerCase()) ?? [];
+  },
+};
+const sent = (contestId, index, verdict = 'OK', at = Date.now()) => ({ verdict, creationTimeSeconds: Math.floor(at / 1000), problem: { contestId, index } });
+
+const patch = (agent, path, body) => agent.patch(path).set('X-Quiz-App', '1').send(body);
+const remove = (agent, path) => agent.delete(path).set('X-Quiz-App', '1');
+const practice = async (regId) => (await agents[regId].get('/api/practice')).body;
+const item = (data, id) => data.items.find((row) => row.id === id);
+const assign = (id, body) => post(faculty, `/api/coding/problems/${id}/assign`, body);
+const xpOf = async (regId) => Number((await db.query('SELECT COALESCE(MAX(xp), 0) AS xp FROM user_xp WHERE user_id = ?', [ids[regId]]))[0][0].xp);
+const rest = () => db.execute('UPDATE coding_handles SET checked_at = NULL');
+
+/* "Pictures": the right first bytes, then something that tells them apart. The server never decodes them. */
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const png = (words, size = 0) => ({ data: Buffer.concat([PNG, Buffer.from(words), Buffer.alloc(size)]).toString('base64') });
+const send = (regId, id, body) => post(agents[regId], `/api/practice/problems/${id}/solved`, body);
+const review = async (view = 'waiting') => (await faculty.get(`/api/coding/review?view=${view}`)).body;
+const leadReview = async (regId, view = 'waiting') => (await agents[regId].get(`/api/practice/team/review?view=${view}`)).body;
+const decide = (id, userId, body) => post(faculty, `/api/coding/problems/${id}/solves/${userId}`, body);
+const undo = (id, userId) => post(faculty, `/api/coding/problems/${id}/solves/${userId}/undo`);
+const stored = () => { try { return readdirSync(shotDir).length; } catch { return 0; } };
+
+before(async () => {
+  const made = await setup('quiz_coding_test');
+  ({ db } = made);
+  shotDir = join(made.config.fileDir, 'coding');
+  app = createApp({ config: made.config, db, codeforces });
+  await addUser(db, { regId: 'FAC001', role: 'faculty' });
+  for (const regId of STUDENTS) ids[regId] = await addUser(db, { regId });
+  await db.execute('UPDATE users SET year = 2 WHERE role = ?', ['student']);
+  await db.execute('UPDATE users SET year = 3 WHERE id = ?', [ids.STU003]);
+  faculty = await signedIn(app, 'FAC001');
+  for (const regId of STUDENTS) agents[regId] = await signedIn(app, regId);
+  orbit = (await post(faculty, '/api/teams', { name: 'Orbit', memberIds: [ids.STU001, ids.STU002], leadId: ids.STU001 })).body.team.id;
+  await post(faculty, '/api/teams', { name: 'Kestrel', memberIds: [ids.STU004], leadId: ids.STU004 });
+});
+after(() => db.end());
+
+describe('rules', () => {
+  test('every way of linking a Codeforces problem gives the same problem', () => {
+    for (const url of ['https://codeforces.com/problemset/problem/4/A', 'codeforces.com/contest/4/problem/a', 'https://www.codeforces.com/contest/4/problem/A/', 'https://m1.codeforces.com/problemset/problem/4/A?locale=en']) {
+      assert.deepEqual([readProblemLink(url).key, readProblemLink(url).url], ['cf:4-A', 'https://codeforces.com/problemset/problem/4/A'], url);
+    }
+    assert.equal(readProblemLink('https://codeforces.com/gym/102001/problem/B1').url, 'https://codeforces.com/gym/102001/problem/B1');
+    assert.throws(() => readProblemLink('https://codeforces.com/contest/4'), /one Codeforces problem/);
+    assert.throws(() => readProblemLink('https://codeforces.com/profile/someone'), /one Codeforces problem/);
+  });
+
+  test('other sites are recognised, and a look-alike address is not', () => {
+    const two = readProblemLink('https://leetcode.com/problems/two-sum/description/');
+    assert.deepEqual([two.platform, two.title], ['leetcode', 'Two sum']);
+    assert.equal(readProblemLink('https://www.hackerrank.com/challenges/revising-aggregations').platform, 'hackerrank');
+    assert.equal(readProblemLink('https://www.codechef.com/problems/HS08TEST').platform, 'codechef');
+    assert.equal(readProblemLink('https://evilcodeforces.com/problemset/problem/4/A').platform, 'other');
+    assert.equal(readProblemLink('https://codeforces.com.example.org/x').platform, 'other');
+    assert.throws(() => readProblemLink('javascript:alert(1)'));
+    for (const bad of ['ab', 'a b', 'x'.repeat(25), 'a&b=1', '']) assert.throws(() => handle(bad), undefined, bad);
+  });
+
+  test('XP is only for work done after the problem was added', () => {
+    const added = new Date('2026-11-01T00:00:00Z');
+    const before = sent(4, 'A', 'OK', added.getTime() - 86_400_000);
+    const later = sent(4, 'a', 'OK', added.getTime() + 86_400_000);
+    assert.equal(solvedFrom([sent(4, 'A', 'WRONG_ANSWER'), sent(4, 'B')], 'cf:4-A', added), null);
+    assert.equal(solvedFrom([before], 'cf:4-A', added).earns, false);
+    assert.deepEqual(solvedFrom([later, before], 'cf:4-A', added), { at: new Date(later.creationTimeSeconds * 1000), earns: true });
+    assert.equal(codeforcesKey(71, 'a'), '71-A');
+  });
+
+  test('requests to Codeforces take turns, and its refusals are explained', async () => {
+    const seen = [];
+    const answers = { good: { status: 'OK', result: [sent(4, 'A')] }, gone: { status: 'FAILED', comment: 'handle: User with handle gone not found' }, fast: { status: 'FAILED', comment: 'Call limit exceeded' } };
+    const client = createCodeforces({
+      gapMs: 40,
+      maxWaiting: 3,
+      fetchFn: async (url) => {
+        const name = new URL(url).searchParams.get('handle');
+        seen.push({ name, at: Date.now(), url });
+        if (name === 'down') throw new Error('offline');
+        return { json: async () => answers[name] };
+      },
+    });
+    const [first, second] = await Promise.all([client.submissions('good'), client.submissions('good', 5)]);
+    assert.equal(first.length + second.length, 2);
+    assert.ok(seen[1].at - seen[0].at >= 35, 'the second waits its turn');
+    assert.equal(seen[1].url, 'https://codeforces.com/api/user.status?handle=good&from=1&count=5');
+    await assert.rejects(client.submissions('gone'), { status: 404 });
+    await assert.rejects(client.submissions('fast'), { status: 503 });
+    await assert.rejects(client.submissions('down'), { status: 502 });
+    const many = await Promise.allSettled([1, 2, 3, 4, 5].map(() => client.submissions('good')));
+    assert.deepEqual(many.map((r) => r.status), ['fulfilled', 'fulfilled', 'fulfilled', 'rejected', 'rejected'], 'a long queue is refused, not grown');
+  });
+});
+
+describe('the problem list and assigning', () => {
+  test('only faculty add problems, each once', async () => {
+    const add = async (key, url, title) => {
+      const res = await post(faculty, '/api/coding/problems', { url, title });
+      assert.equal(res.status, 201, res.text);
+      problems[key] = res.body.id;
+      return res.body;
+    };
+    const watermelon = await add('melon', 'codeforces.com/problemset/problem/4/A', 'Watermelon');
+    assert.deepEqual([watermelon.platform, watermelon.auto, watermelon.xp], ['Codeforces', true, 15]);
+    await add('words', 'codeforces.com/problemset/problem/71/A');
+    const two = await add('two', 'leetcode.com/problems/two-sum');
+    assert.deepEqual([two.title, two.auto, two.xp, two.written], ['Two sum', false, 15, false]);
+    assert.equal((await post(faculty, '/api/coding/problems', { url: 'https://codeforces.com/contest/4/problem/A' })).status, 409);
+    assert.equal((await post(faculty, '/api/coding/problems', { url: 'javascript:1' })).status, 400);
+    assert.equal((await post(agents.STU001, '/api/coding/problems', { url: 'leetcode.com/problems/x' })).status, 403);
+    assert.equal((await agents.STU001.get('/api/coding')).status, 403);
+    assert.equal((await faculty.get('/api/practice')).status, 403);
+    assert.equal((await patch(faculty, `/api/coding/problems/${problems.words}`, { title: 'Long words' })).body.title, 'Long words');
+  });
+
+  test('students see only what is assigned to them', async () => {
+    assert.deepEqual((await practice('STU001')).items, []);
+    assert.deepEqual((await assign(problems.melon, { to: 'year', year: 2, due: '2030-01-02' })).body, { added: 3, total: 3 });
+    assert.deepEqual((await assign(problems.melon, { to: 'year', year: 2 })).body, { added: 0, total: 3 });
+    assert.equal((await assign(problems.two, { to: 'everyone' })).body.added, 4);
+    assert.equal((await assign(problems.words, { to: 'students', studentIds: [ids.STU003] })).body.added, 1);
+    for (const body of [{ to: 'year', year: 6 }, { to: 'students', studentIds: [999999] }, { to: 'moon' }, { to: 'everyone', due: '2 Jan' }]) {
+      assert.equal((await assign(problems.words, body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await assign(999999, { to: 'everyone' })).status, 404);
+    assert.deepEqual((await practice('STU003')).items.map((row) => row.id).sort(), [problems.words, problems.two].sort());
+    const list = (await faculty.get('/api/coding')).body.problems;
+    assert.equal(list.find((p) => p.id === problems.melon).assignedTo, 'assigned to year 2');
+    assert.equal(list.find((p) => p.id === problems.two).assigned, 4);
+  });
+
+  test('a lead assigns from the list to their own team only, and cannot take back what faculty gave', async () => {
+    const leader = (body) => post(agents.STU001, '/api/practice/team/assign', body);
+    const team = (await practice('STU001')).team;
+    assert.deepEqual([team.name, team.members.length, team.bank.length], ['Orbit', 2, 3]);
+    assert.equal((await practice('STU002')).team, null);
+    assert.equal((await leader({ problemId: problems.words, studentIds: [ids.STU002] })).status, 200);
+    assert.equal((await leader({ problemId: problems.words, studentIds: [ids.STU003] })).status, 403);
+    assert.equal((await leader({ problemId: 999999, studentIds: [ids.STU002] })).status, 404);
+    assert.equal((await post(agents.STU002, '/api/practice/team/assign', { problemId: problems.words, studentIds: [ids.STU002] })).status, 403);
+    const given = item(await practice('STU002'), problems.words);
+    assert.deepEqual([given.from, given.fromLead], ['Test STU001', true]);
+    const back = (problemId) => post(agents.STU001, '/api/practice/team/unassign', { problemId, studentIds: [ids.STU002] });
+    assert.equal((await back(problems.melon)).status, 403);
+    assert.equal((await back(problems.words)).status, 200);
+    assert.equal(item(await practice('STU002'), problems.words), undefined);
+    await leader({ problemId: problems.words, studentIds: [ids.STU002] });
+    assert.equal((await faculty.get('/api/coding')).body.problems.find((p) => p.id === problems.words).assignedTo, 'assigned to chosen students and by a team lead');
+  });
+});
+
+describe('Codeforces', () => {
+  test('a name is connected only by sending a compile error to the asked problem', async () => {
+    assert.equal((await post(agents.STU002, '/api/practice/check')).status, 409);
+    assert.equal((await post(agents.STU002, '/api/practice/handle', { handle: 'no spaces' })).status, 400);
+    const started = (await post(agents.STU002, '/api/practice/handle', { handle: 'Mohan_cf' })).body.handle;
+    assert.deepEqual([started.verified, started.name], [false, 'Mohan_cf']);
+    assert.match(started.challenge.url, /^https:\/\/codeforces\.com\/problemset\/problem\/\d+\/A$/);
+    const early = await post(agents.STU002, '/api/practice/handle/verify');
+    assert.deepEqual([early.status, /compile error/i.test(early.body.message)], [409, true]);
+    assert.equal((await post(agents.STU002, '/api/practice/handle/verify')).status, 409, 'pressed again at once');
+
+    // A second student starting on the same name cannot use an old submission of its owner.
+    const [[row]] = await db.execute('SELECT challenge_key AS challenge FROM coding_handles WHERE user_id = ?', [ids.STU002]);
+    const [contest, index] = row.challenge.split('-');
+    submissions.set('mohan_cf', [sent(Number(contest), index, 'COMPILATION_ERROR', Date.now() - 3_600_000)]);
+    await post(agents.STU003, '/api/practice/handle', { handle: 'Mohan_cf' });
+    await db.execute('UPDATE coding_handles SET challenge_key = ? WHERE user_id = ?', [row.challenge, ids.STU003]);
+    assert.equal((await post(agents.STU003, '/api/practice/handle/verify')).status, 409);
+
+    // STU004 proves a name; nobody else can then take it.
+    await post(agents.STU004, '/api/practice/handle', { handle: 'Om_cf' });
+    const [[om]] = await db.execute('SELECT challenge_key AS challenge FROM coding_handles WHERE user_id = ?', [ids.STU004]);
+    submissions.set('om_cf', [sent(Number(om.challenge.split('-')[0]), 'A', 'COMPILATION_ERROR')]);
+    const verified = await post(agents.STU004, '/api/practice/handle/verify');
+    assert.equal(verified.status, 200, verified.text);
+    assert.deepEqual([verified.body.handle.verified, verified.body.handle.challenge], [true, null]);
+    assert.equal((await post(agents.STU001, '/api/practice/handle', { handle: 'om_cf' })).status, 409);
+  });
+
+  test('solving earns 15 XP once; work done before the problem was added earns none', async () => {
+    await db.execute('UPDATE coding_handles SET verified_handle = ?, challenge_key = NULL WHERE user_id = ?', ['mohan_cf', ids.STU002]);
+    const startXp = await xpOf('STU002');
+    // Watermelon solved now; the long words problem was solved a week before it was added.
+    submissions.set('mohan_cf', [sent(4, 'A', 'WRONG_ANSWER'), sent(4, 'A'), sent(71, 'A', 'OK', Date.now() - 7 * 86_400_000)]);
+    await rest();
+    const checked = await post(agents.STU002, '/api/practice/check');
+    assert.equal(checked.status, 200, checked.text);
+    assert.equal(checked.body.newlyEarned, 1);
+    assert.deepEqual([item(checked.body, problems.melon).status, item(checked.body, problems.melon).earned], ['solved', 15]);
+    assert.deepEqual([item(checked.body, problems.words).status, item(checked.body, problems.words).earned], ['solved', 0]);
+    assert.equal(checked.body.xpEarned, 15);
+    assert.equal(await xpOf('STU002'), startXp + 15);
+    assert.equal((await post(agents.STU002, '/api/practice/check')).status, 409, 'not again within a minute');
+
+    await rest();
+    await post(agents.STU002, '/api/practice/check');
+    assert.equal(await xpOf('STU002'), startXp + 15, 'never twice');
+
+    // Solving it again after it was added does earn it.
+    submissions.get('mohan_cf').unshift(sent(71, 'A'));
+    await rest();
+    const again = await post(agents.STU002, '/api/practice/check');
+    assert.deepEqual([item(again.body, problems.words).earned, await xpOf('STU002')], [15, startXp + 30]);
+  });
+
+  test('removing a problem keeps the XP, and adding it again does not give it twice', async () => {
+    const before = await xpOf('STU002');
+    assert.equal((await remove(faculty, `/api/coding/problems/${problems.melon}`)).status, 204);
+    assert.equal(await xpOf('STU002'), before);
+    problems.melon = (await post(faculty, '/api/coding/problems', { url: 'codeforces.com/problemset/problem/4/A', title: 'Watermelon' })).body.id;
+    await assign(problems.melon, { to: 'students', studentIds: [ids.STU002] });
+    submissions.set('mohan_cf', [sent(4, 'A', 'OK', Date.now() + 2000)]);
+    await rest();
+    const res = await post(agents.STU002, '/api/practice/check');
+    assert.equal(res.status, 200, res.text);
+    assert.equal(await xpOf('STU002'), before);
+  });
+
+  test('the regular check finds solves, and stops quietly when the site is down', async () => {
+    submissions.set('om_cf', [sent(4, 'A', 'OK', Date.now() + 2000)]);
+    await assign(problems.melon, { to: 'students', studentIds: [ids.STU004] });
+    down = true;
+    assert.equal(await app.locals.checkCodeforces(), 0);
+    down = false;
+    assert.ok((await app.locals.checkCodeforces()) >= 1);
+    assert.equal(item(await practice('STU004'), problems.melon).status, 'solved');
+    assert.equal(await xpOf('STU004'), 15);
+  });
+
+  test('a solve cannot be claimed by hand on Codeforces', async () => {
+    const res = await send('STU002', problems.words, { pictures: [png('cf')] });
+    assert.equal(res.status, 409);
+  });
+});
+
+describe('screenshot proof', () => {
+  const leadDecide = (regId, userId, ok, reason, sentAt) => post(agents[regId], '/api/practice/team/decide', { problemId: problems.two, userId, ok, reason, sentAt });
+  let firstShot;
+
+  test('only pictures are taken, and only for a problem assigned to the student', async () => {
+    for (const body of [{}, { pictures: [] }, { pictures: [{ data: Buffer.from('<svg onload=alert(1)></svg>').toString('base64') }] },
+      { pictures: [png('a'), png('b'), png('c'), png('d')] }, { pictures: [png('big', 600 * 1024)] }, { pictures: [png('x')], url: 'javascript:1' }]) {
+      assert.equal((await send('STU002', problems.two, body)).status, 400, JSON.stringify(body).slice(0, 80));
+    }
+    assert.equal((await send('STU002', problems.two, { pictures: [png('huge', 3 * 1024 * 1024)] })).status, 413);
+    assert.equal((await send('STU003', problems.melon, { pictures: [png('x')] })).status, 404);
+    assert.equal((await post(faculty, `/api/practice/problems/${problems.two}/solved`, { pictures: [png('x')] })).status, 403);
+    assert.equal(stored(), 0, 'nothing refused is kept');
+  });
+
+  test('pictures are sent, replaced, and seen only by the sender, their lead and faculty', async () => {
+    const res = await send('STU002', problems.two, { pictures: [png('first'), png('second')], note: 'Hash map' });
+    assert.equal(res.status, 200, res.text);
+    const mine = item(res.body, problems.two);
+    assert.deepEqual([mine.status, mine.shots.length], ['waiting', 2]);
+    assert.equal(stored(), 2);
+    firstShot = mine.shots[0];
+    for (const who of ['STU002', 'STU001']) {
+      const seen = await agents[who].get(`/api/practice/shots/${firstShot}`);
+      assert.deepEqual([seen.status, seen.headers['content-type']], [200, 'image/png'], who);
+    }
+    assert.equal((await faculty.get(`/api/coding/shots/${firstShot}`)).status, 200);
+    assert.equal((await agents.STU003.get(`/api/practice/shots/${firstShot}`)).status, 404, 'a stranger');
+    assert.equal((await agents.STU004.get(`/api/practice/shots/${firstShot}`)).status, 404, 'another team’s lead');
+    assert.equal((await agents.STU002.get(`/api/coding/shots/${firstShot}`)).status, 403);
+    assert.equal((await agents.STU002.get('/api/practice/shots/999999')).status, 404);
+    assert.equal((await agents.STU002.get('/api/practice/team/review')).status, 403, 'not a lead');
+
+    const again = await send('STU002', problems.two, { pictures: [png('third')] });
+    assert.equal(item(again.body, problems.two).shots.length, 1);
+    assert.equal(stored(), 1, 'the replaced files are gone');
+    assert.equal((await agents.STU002.get(`/api/practice/shots/${firstShot}`)).status, 404);
+  });
+
+  test('the lead sends back with a reason, then confirms, and 15 XP is given once', async () => {
+    const xp = await xpOf('STU002');
+    const queue = await leadReview('STU001');
+    assert.deepEqual(queue.items.map((row) => [row.userId, row.shots.length, row.team]), [[ids.STU002, 1, 'Orbit']]);
+    assert.equal((await practice('STU001')).team.toCheck, 1);
+    assert.equal((await faculty.get('/api/coding')).body.toCheck, 1);
+    assert.equal((await leadDecide('STU004', ids.STU002, true)).status, 403, 'another team’s lead');
+    assert.equal((await leadDecide('STU001', ids.STU002, false)).status, 400, 'sending back needs a reason');
+    assert.equal((await leadDecide('STU001', ids.STU002, true, undefined, '2020-01-01T00:00:00.000Z')).status, 409, 'not what is there now');
+    assert.equal((await leadDecide('STU001', ids.STU002, false, 'The result is cut off', queue.items[0].sentAt)).status, 200);
+    const back = item(await practice('STU002'), problems.two);
+    assert.deepEqual([back.status, back.reason, await xpOf('STU002')], ['rejected', 'The result is cut off', xp]);
+    assert.equal((await leadReview('STU001', 'rejected')).items.length, 1);
+
+    await send('STU002', problems.two, { pictures: [png('whole')] });
+    assert.equal((await leadDecide('STU001', ids.STU002, true)).status, 200);
+    const done = item(await practice('STU002'), problems.two);
+    assert.deepEqual([done.status, done.earned, await xpOf('STU002')], ['solved', 15, xp + 15]);
+    assert.equal((await send('STU002', problems.two, { pictures: [png('later')] })).status, 409);
+    assert.equal((await leadDecide('STU001', ids.STU002, false, 'x')).status, 409, 'already decided');
+    assert.equal(stored(), 1, 'a refused send leaves no file');
+    const [row] = (await review('confirmed')).items;
+    assert.deepEqual([row.userId, row.decidedBy, row.decidedByLead], [ids.STU002, 'Test STU001', true]);
+  });
+
+  test('faculty undo takes the XP back, and then only faculty decide that one', async () => {
+    const xp = await xpOf('STU002');
+    assert.equal((await post(agents.STU001, `/api/coding/problems/${problems.two}/solves/${ids.STU002}/undo`)).status, 403);
+    assert.equal((await undo(problems.two, ids.STU002)).status, 204);
+    assert.deepEqual([item(await practice('STU002'), problems.two).status, await xpOf('STU002')], ['waiting', xp - 15]);
+    assert.equal((await leadReview('STU001')).items[0].held, true);
+    assert.equal((await leadDecide('STU001', ids.STU002, true)).status, 409);
+    assert.equal((await undo(problems.two, ids.STU002)).status, 409);
+    assert.equal((await decide(problems.two, ids.STU002, { ok: true })).status, 204);
+    assert.equal(await xpOf('STU002'), xp);
+    // An automatic Codeforces solve is not a person's decision to undo.
+    assert.equal((await undo(problems.words, ids.STU002)).status, 409);
+  });
+
+  test('a very same file from two students is flagged, and a lead is not told outside names', async () => {
+    const source = 'a'.repeat(64);
+    await send('STU001', problems.two, { pictures: [{ ...png('copied'), source }] });
+    await send('STU004', problems.two, { pictures: [png('copied')] });
+    await send('STU003', problems.two, { pictures: [{ ...png('shrunk differently'), source }] });
+    const rows = (await review()).items;
+    const same = (regId) => rows.find((row) => row.userId === ids[regId]).same.sort();
+    assert.deepEqual(same('STU001'), ['Test STU003', 'Test STU004']);
+    assert.deepEqual(same('STU004'), ['Test STU001']);
+    assert.deepEqual(same('STU003'), ['Test STU001']);
+    // STU004 leads Kestrel: its queue holds neither itself nor Orbit.
+    assert.deepEqual((await leadReview('STU004')).items, []);
+    assert.equal((await leadDecide('STU001', ids.STU001, true)).status, 403, 'not their own');
+    assert.ok(!(await leadReview('STU001')).items.some((row) => row.userId === ids.STU001));
+    // A lead sees a copy from outside the team without the name.
+    await send('STU002', problems.two, { pictures: [png('copied')] });
+    assert.equal((await send('STU002', problems.two, { pictures: [png('copied')] })).status, 409, 'already confirmed');
+    await decide(problems.two, ids.STU001, { ok: false, reason: 'Copied' });
+    await decide(problems.two, ids.STU003, { ok: false, reason: 'Copied' });
+    await decide(problems.two, ids.STU004, { ok: true });
+    await undo(problems.two, ids.STU002);
+    await decide(problems.two, ids.STU002, { ok: false, reason: 'Send it again' });
+    await send('STU002', problems.two, { pictures: [png('copied')] });
+    const [seen] = (await leadReview('STU001')).items;
+    assert.deepEqual(seen.same.sort(), ['Test STU001', 'another student']);
+    await decide(problems.two, ids.STU002, { ok: true });
+  });
+
+  test('pictures are deleted 30 days after a decision, and a later copy is still noticed', async () => {
+    const files = stored();
+    assert.deepEqual(await app.locals.purgeShots(), { expired: 0, loose: 0 });
+    const result = await app.locals.purgeShots(Date.now() + 31 * 86_400_000);
+    assert.equal(result.expired, files, 'every one of these was decided');
+    assert.equal(stored(), 0);
+    const row = (await review('confirmed')).items.find((r) => r.userId === ids.STU004);
+    assert.deepEqual([row.shots, row.deleted], [[], true]);
+    assert.ok(row.same.includes('Test STU001'));
+    assert.equal((await practice('STU004')).items.find((r) => r.id === problems.two).status, 'solved', 'the result stays');
+  });
+
+  test('a written problem has a description and no link', async () => {
+    assert.equal((await post(faculty, '/api/coding/problems', { title: 'Even or odd' })).status, 400);
+    assert.equal((await post(faculty, '/api/coding/problems', { description: 'Print it' })).status, 400);
+    assert.equal((await post(agents.STU001, '/api/coding/problems', { title: 'x', description: 'y' })).status, 403);
+    const made = await post(faculty, '/api/coding/problems', { title: 'Even or odd', description: 'Read a number.\r\nPrint Even or Odd.' });
+    assert.equal(made.status, 201, made.text);
+    assert.deepEqual([made.body.url, made.body.written, made.body.platform, made.body.description], [null, true, 'Written problem', 'Read a number.\nPrint Even or Odd.']);
+    assert.equal((await patch(faculty, `/api/coding/problems/${made.body.id}`, { title: 'Even or odd', description: '' })).status, 400);
+    assert.equal((await patch(faculty, `/api/coding/problems/${made.body.id}`, { title: 'Parity' })).body.description, 'Read a number.\nPrint Even or Odd.');
+    await assign(made.body.id, { to: 'students', studentIds: [ids.STU002] });
+    assert.equal(item(await practice('STU002'), made.body.id).description, 'Read a number.\nPrint Even or Odd.');
+    const xp = await xpOf('STU002');
+    assert.equal((await send('STU002', made.body.id, { pictures: [png('parity')] })).status, 200);
+    await decide(made.body.id, ids.STU002, { ok: true });
+    assert.equal(await xpOf('STU002'), xp + 15);
+    // Removing it keeps the XP, and its file is cleared away.
+    assert.equal((await remove(faculty, `/api/coding/problems/${made.body.id}`)).status, 204);
+    assert.equal(await xpOf('STU002'), xp + 15);
+    assert.equal(stored(), 1);
+    assert.equal((await app.locals.purgeShots(Date.now() + 2 * 3_600_000)).loose, 1);
+    assert.equal(stored(), 0);
+  });
+
+  test('a team topic can carry problems, which go to its learners', async () => {
+    const made = await post(agents.STU001, `/api/workspace/${orbit}/topics`, { title: 'Hash maps', learnerIds: [ids.STU002], problemIds: [problems.two] });
+    assert.equal(made.status, 201, made.text);
+    const [topic] = made.body.topics;
+    assert.deepEqual(topic.problems.map((p) => [p.title, p.solved, p.of]), [['Two sum', 1, 1]]);
+    assert.equal(topic.problems[0].xp, 15);
+    assert.equal(made.body.bank.length, 3);
+    assert.equal((await agents.STU002.get('/api/my-team')).body.bank.length, 0, 'members do not get the whole list');
+    assert.equal((await agents.STU002.get('/api/my-team')).body.topics[0].problems[0].mine, 'solved');
+    assert.equal((await post(agents.STU001, `/api/workspace/${orbit}/topics`, { title: 'x', learnerIds: [ids.STU002], problemIds: [999999] })).status, 400);
+    assert.equal((await faculty.get(`/api/coding/problems/${problems.two}`)).body.students.length, 4);
+    assert.deepEqual((await post(faculty, `/api/coding/problems/${problems.two}/unassign`, { all: true })).body, { removed: 4 });
+    assert.deepEqual((await practice('STU001')).items.filter((row) => row.id === problems.two), []);
+  });
+});

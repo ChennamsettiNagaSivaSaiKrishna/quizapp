@@ -1,0 +1,54 @@
+/* Sign-in and password change: textured backdrop, clay accent panel, glass form. */
+.auth {
+  position: relative; isolation: isolate; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+  padding: 72px max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left));
+  background-color: var(--bg); background-image: var(--tex); background-size: var(--tex-size);
+}
+.auth-tools { position: absolute; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); display: flex; gap: 12px; align-items: center }
+.quick-themes { display: flex; gap: 6px; padding: 0 8px; height: 40px; align-items: center; border-radius: var(--r-ctl) }
+.quick-themes button { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center }
+.quick-themes button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink2) }
+
+.auth-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; max-width: 920px; align-items: center }
+.auth-panel {
+  --cb: var(--acc); --cr: 32px; position: relative; isolation: isolate; overflow: hidden;
+  min-height: 480px; padding: 36px 96px 36px 36px; color: var(--onacc); display: flex; flex-direction: column; justify-content: space-between; gap: 24px;
+}
+.auth-panel::before { content: ""; position: absolute; inset: 0; z-index: -1; background-image: var(--tex-on-acc); background-size: var(--tex-size); mix-blend-mode: soft-light }
+.auth-panel h1 { font: 500 34px/1.12 var(--fd); text-wrap: balance }
+.auth-panel p { margin-top: 10px; opacity: .88; max-width: 300px }
+.qcard { --cb: #fffdf9; --cr: 22px; color: #2a2140; width: 100%; max-width: 290px; padding: 16px; transform: rotate(-3deg); margin-left: 4px }
+:root.dark .qcard { --cb: #2a2547; color: #f3eeff }
+.qcard .meta { font-size: 12px; opacity: .7 }
+.qcard .q { font-size: 14px; font-weight: 600; margin: 4px 0 12px; line-height: 1.35 }
+.qcard .o { display: flex; gap: 10px; align-items: center; height: 36px; padding: 0 10px; border-radius: 12px; margin-top: 6px; font-size: 13px;
+  background: color-mix(in srgb, currentColor 6%, transparent) }
+.qcard .o b { width: 24px; height: 24px; border-radius: 8px; background: color-mix(in srgb, currentColor 10%, transparent); display: grid; place-items: center; font-size: 12px }
+.qcard .o.sel { background: var(--acc); color: var(--onacc) }
+
+.auth-form { margin-left: -72px; border-radius: var(--r-panel); padding: 36px; display: flex; flex-direction: column; gap: 16px; position: relative; z-index: 1 }
+.auth-form h2 { font: 500 32px/1.15 var(--fd) }
+.auth-form .lead { color: var(--ink2); margin-top: -8px }
+.auth-form .note { font-size: 13px; color: var(--ink2) }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; color: var(--ink); text-decoration: none }
+.brand-mark { --cb: var(--acc); --cr: 10px; width: 32px; height: 32px; display: grid; place-items: center; color: var(--onacc); flex: none }
+.brand-mark svg { width: 17px; height: 17px }
+
+/* Password change: a single glass card */
+.auth-single { width: 100%; max-width: 460px; margin: 0 auto }
+.auth-single .auth-form { margin: 0 }
+.rules { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--mute) }
+.rules li { display: flex; gap: 8px; align-items: center }
+.rules svg { width: 16px; height: 16px }
+.rules li.ok { color: var(--good) }
+
+@media (max-width: 767px) {
+  .auth { align-items: start; padding-top: 80px }
+  .auth-grid { grid-template-columns: minmax(0, 1fr) }
+  .auth-panel { min-height: 0; padding: 24px 24px 72px; gap: 16px }
+  .auth-panel h1 { font-size: 26px }
+  .qcard { display: none }
+  .auth-form { margin: -56px 8px 0; padding: 24px }
+  .auth-form h2 { font-size: 28px }
+}
+@media (max-width: 359px) { .auth-form { margin: -56px 0 0; padding: 20px } }

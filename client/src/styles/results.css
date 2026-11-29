@@ -1,0 +1,101 @@
+/* Head counts, the Dashboard, the side panel, attempts and reports. */
+
+/* Head-count tiles use the same colours as question states. */
+.fc-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.fc-tile { --cr: 16px; --cb: color-mix(in srgb, var(--tc) 13%, var(--surface)); padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--tc) 30%, transparent); display: flex; flex-direction: column; gap: 2px; text-align: left; min-width: 0 }
+.fc-tile b { font: 500 24px/1.15 var(--fd); font-variant-numeric: tabular-nums }
+.fc-tile > span { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; line-height: 1.3; color: var(--ink2) }
+.fc-tile i { width: 8px; height: 8px; border-radius: 3px; background: var(--tc); flex: none }
+.t-taking { --tc: var(--q-seen) }
+.t-done { --tc: var(--q-ans) }
+.t-none { --tc: var(--q-new) }
+
+.split { display: inline-flex }
+.split .btn:first-child { border-radius: 10px 0 0 10px }
+.split .btn:last-child { border-radius: 0 10px 10px 0; border-left: 0; padding: 0 8px }
+
+/* Dashboard */
+.dash-part { display: flex; flex-direction: column; gap: 12px }
+.dash-part > h2 { font-size: 15px; font-weight: 600 }
+.fc-closed { list-style: none; margin: 0; padding: 4px 0 }
+.fc-closed li { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line) }
+.fc-closed li:last-child { border-bottom: 0 }
+.fc-closed .grow { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.fc-closed strong { display: block; font-size: 14px }
+.fc-closed small { display: block; color: var(--mute); font-size: 12px }
+.fc-closed .num-col { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; width: 96px; flex: none }
+
+/* Side panel and attempts */
+.tabs.fc-tabs { align-self: stretch }
+.fc-tabs button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 8px; font-size: 13px }
+.fc-tabs b { font: 500 12px var(--fm) }
+.input-wrap.fc-search { height: 42px; flex: none }
+.fc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.fc-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface) }
+.fc-row strong { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere }
+.fc-row small { color: var(--mute); font-size: 12px }
+.fc-rank { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums }
+.fc-rank svg { width: 18px; height: 18px }
+.fc-row.medal { background: color-mix(in srgb, var(--mc) 16%, var(--surface)); border-color: color-mix(in srgb, var(--mc) 55%, transparent) }
+.fc-row.medal .fc-rank { background: var(--mc); color: #2a1d00 }
+.gold { --mc: #f0b91e }
+.silver { --mc: #aab4c3 }
+.bronze { --mc: #d08a52 }
+.fc-end { text-align: right; font-variant-numeric: tabular-nums }
+.fc-end b { display: block; font-size: 14px }
+.fc-mark { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 7px; font-size: 11px; font-weight: 700; white-space: nowrap;
+  background: color-mix(in srgb, var(--warn) 22%, var(--surface)); color: color-mix(in srgb, var(--warn), var(--ink) 55%) }
+.fc-bar { width: 90px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; margin-left: auto }
+.fc-bar i { display: block; height: 100%; background: var(--acc) }
+.fc-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--mute) }
+.fc-row.att { grid-template-columns: 28px minmax(0, 1fr) auto }
+.fc-step { display: flex; align-items: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap }
+.fc-step .pick { height: 32px; min-width: 32px; padding: 0 }
+.fc-picked { align-items: center; margin-top: auto }
+.fc-picked strong { margin-right: auto; font-size: 13px }
+
+/* Reports */
+.fc-form { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start }
+.fc-card { --cr: var(--r-card); border: 1px solid var(--edge); margin: 0; padding: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0 }
+.fc-card h2 { font-size: 15px; font-weight: 600 }
+.fc-pickers { list-style: none; margin: 0; padding: 6px 0; border-radius: 14px; max-height: 220px; overflow-y: auto }
+.fc-pickers li { padding: 0 14px; font-size: 13px }
+.fc-pickers .check { display: flex; align-items: center; min-height: 34px; gap: 10px }
+.fc-pickers .check > span { min-width: 0; overflow-wrap: anywhere }
+.fc-pickers input { flex: none }
+.fc-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.fc-fields .input-wrap { height: 42px; padding-right: 8px }
+.fc-fields input, .fc-fields select { font-size: 13px }
+.fc-sheet { overflow-x: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--surface) }
+.fc-sheet table { border-collapse: collapse; font-size: 13px; white-space: nowrap; width: 100% }
+.fc-sheet th, .fc-sheet td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; font-variant-numeric: tabular-nums }
+.fc-sheet th { background: color-mix(in srgb, var(--ink) 7%, var(--surface)); font-weight: 700 }
+.fc-sheet th span { display: block; max-width: 160px; overflow: hidden; text-overflow: ellipsis }
+.fc-sheet td.long { white-space: normal; min-width: 220px; max-width: 420px }
+
+@media (min-width: 768px) {
+  dialog.sheet.mid { width: min(600px, calc(100vw - 24px)) }
+}
+@media (max-width: 760px) {
+  .fc-form { grid-template-columns: minmax(0, 1fr) }
+}
+/* A date box needs its full width on a narrow phone. */
+@media (max-width: 420px) {
+  .fc-fields { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 600px) {
+  .fc-closed li { flex-wrap: wrap; gap: 8px 14px; padding: 12px 14px }
+  .fc-closed .grow { flex-basis: 100% }
+  .fc-closed .num-col { width: auto; text-align: left }
+  .fc-closed .split { margin-left: auto }
+  .fc-tile { padding: 8px 6px }
+  .fc-tile > span { font-size: 10.5px; gap: 4px }
+  .fc-tabs { padding: 3px; gap: 2px }
+  .tabs.fc-tabs button { font-size: 12px; padding: 0 4px; gap: 4px }
+  .fc-row.att { grid-template-columns: 28px minmax(0, 1fr) }
+  .fc-row.att .fc-step { grid-column: 2; justify-content: flex-end }
+  .fc-bar { width: 64px }
+  .fc-views { align-self: stretch; padding: 3px; gap: 2px }
+  .tabs.fc-views button { flex: 1 1 auto; padding: 0 4px; font-size: 12px }
+}

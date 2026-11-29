@@ -1,0 +1,154 @@
+// A student's coding problems: what is assigned, what is solved, and the XP it earned.
+// A team lead also has tabs for their team and for checking its screenshots.
+import { BookOpen, Check, Code, Image, Link2, RefreshCw, Star, Upload } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../../api/client.js';
+import { EmptyState, PageHeader } from '../../components/Page.jsx';
+import { ErrorNote, plural, useToast } from '../../components/ui.jsx';
+import { shortDay, Tag } from '../teams/parts.jsx';
+import { Connect } from './Connect.jsx';
+import { OpenLink, StatusTag } from './parts.jsx';
+import { Review } from './Review.jsx';
+import { ReadSheet, SentSheet, UploadSheet } from './StudentSheets.jsx';
+import { TeamCoding } from './TeamCoding.jsx';
+
+const CHIPS = [['todo', 'To solve'], ['waiting', 'Waiting'], ['solved', 'Solved'], ['all', 'All']];
+const groupOf = (item) => (item.status === 'solved' ? 'solved' : item.status === 'waiting' ? 'waiting' : 'todo');
+
+function Problem({ item, onShow }) {
+  const canSend = !item.auto && item.status !== 'solved' && item.status !== 'waiting';
+  return (
+    <div className="tm-line cd-mine">
+      <Code aria-hidden="true" />
+      <div>
+        <strong>{item.title}</strong>
+        <small>
+          {item.written ? 'Written by your faculty' : item.platform} · from {item.from}{item.fromLead && item.from !== 'you' ? ' (lead)' : ''}
+          {item.due && item.status !== 'solved' ? ` · due ${shortDay(item.due)}` : ''}
+        </small>
+        {item.status === 'rejected' && item.reason && <small className="tm-blocked">Sent back: {item.reason}</small>}
+      </div>
+      <div className="tm-flags">
+        {item.status !== 'open' && <StatusTag status={item.status} />}
+        {item.status === 'open' && <Tag icon={Star}>{item.xp} XP when {item.auto ? 'solved' : 'confirmed'}</Tag>}
+        {item.status === 'solved' && item.earned > 0 && <Tag kind="info" icon={Star}>+{item.earned} XP</Tag>}
+        {item.status === 'solved' && item.auto && !item.earned && <Tag>Solved before it was added, no XP</Tag>}
+      </div>
+      <div className="tm-actions">
+        {item.description && <button type="button" className="btn btn-soft btn-sm" onClick={() => onShow('read', item)} aria-label={`Read ${item.title}`}><BookOpen aria-hidden="true" />Read</button>}
+        <OpenLink item={item} />
+        {canSend && <button type="button" className="btn btn-soft btn-sm" onClick={() => onShow('upload', item)} aria-label={`I solved ${item.title}`}><Upload aria-hidden="true" />I solved it</button>}
+        {!item.auto && item.status === 'waiting' && <button type="button" className="btn btn-soft btn-sm" onClick={() => onShow('sent', item)} aria-label={`See what I sent for ${item.title}`}><Image aria-hidden="true" />See what I sent</button>}
+      </div>
+    </div>
+  );
+}
+
+export function Practice() {
+  const toast = useToast();
+  const [data, setData] = useState(null);
+  const [tab, setTab] = useState('mine');
+  const [chip, setChip] = useState('all');
+  const [connecting, setConnecting] = useState(false);
+  const [panel, setPanel] = useState(null); // { kind: 'read' | 'upload' | 'sent', item }
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => api('/practice').then(setData).catch((err) => setError(err.message)), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const check = async () => {
+    setChecking(true);
+    setError('');
+    try {
+      const next = await api('/practice/check', { method: 'POST' });
+      setData(next);
+      toast(next.newlyEarned ? `Checked: ${plural(next.newlyEarned, 'new solve')}, +${next.newlyEarned * next.xpEach} XP` : 'Checked: nothing new yet');
+    } catch (err) {
+      setError(err.message);
+    }
+    setChecking(false);
+  };
+
+  const disconnect = async () => {
+    if (!window.confirm('Disconnect your Codeforces name? XP already earned stays.')) return;
+    try {
+      setData(await api('/practice/handle', { method: 'DELETE' }));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const items = data?.items ?? [];
+  const counts = Object.fromEntries(CHIPS.map(([id]) => [id, id === 'all' ? items.length : items.filter((item) => groupOf(item) === id).length]));
+  const shown = items.filter((item) => chip === 'all' || groupOf(item) === chip);
+  const handle = data?.handle;
+  const team = data?.team;
+  const view = team ? tab : 'mine';
+  const show = (kind, item) => setPanel({ kind, item });
+  const close = () => setPanel(null);
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={!data ? 'Practice' : view === 'mine' ? `${counts.solved} of ${plural(items.length, 'problem')} solved · ${data.xpEarned} XP from coding` : `${team.name} · you are the lead`}
+        title="Coding"
+        action={view === 'mine' && handle?.verified ? (
+          <button type="button" className="btn btn-soft btn-sm" onClick={check} disabled={checking}><RefreshCw aria-hidden="true" />{checking ? 'Checking…' : 'Check Codeforces now'}</button>
+        ) : null}
+      />
+      <ErrorNote>{error}</ErrorNote>
+      {!data && !error && <div className="splash" role="status"><span className="spinner" aria-hidden="true" /><span className="sr-only">Loading</span></div>}
+      {team && (
+        <div className="tabs neu-in cd-tabs" role="tablist" aria-label="Coding">
+          <button type="button" role="tab" aria-selected={view === 'mine'} onClick={() => setTab('mine')}><span className="cd-long">My problems</span><span className="cd-short">Mine</span></button>
+          <button type="button" role="tab" aria-selected={view === 'team'} onClick={() => setTab('team')}><span className="cd-long">My team</span><span className="cd-short">Team</span></button>
+          <button type="button" role="tab" aria-selected={view === 'shots'} onClick={() => setTab('shots')}>Screenshots{team.toCheck > 0 ? ` · ${team.toCheck}` : ''}</button>
+        </div>
+      )}
+      {data && view === 'mine' && (
+        <>
+          <div className="tm-actions">
+            {handle?.verified ? (
+              <>
+                <Tag kind="good" icon={Check}>Codeforces: {handle.name} · verified</Tag>
+                <button type="button" className="btn btn-soft btn-sm" onClick={disconnect}>Disconnect</button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => setConnecting(true)}><Link2 aria-hidden="true" />{handle?.challenge ? 'Finish connecting Codeforces' : 'Connect Codeforces'}</button>
+            )}
+            {!handle?.verified && items.some((item) => item.auto) && <span className="ex-note">Connect once, and your Codeforces solves count by themselves.</span>}
+          </div>
+          {!items.length && <EmptyState icon={Code} title="Nothing assigned yet">Problems your faculty or team lead assign to you show here.</EmptyState>}
+          {items.length > 0 && (
+            <>
+              <div className="chips-row" role="group" aria-label="Which problems">
+                {CHIPS.map(([id, label]) => <button key={id} type="button" className="fchip" aria-pressed={chip === id} onClick={() => setChip(id)}>{label}<b>{counts[id]}</b></button>)}
+              </div>
+              <section className="panel clay tm-panel" aria-labelledby="mine-heading">
+                <h2 id="mine-heading">Assigned to you</h2>
+                {shown.map((item) => <Problem key={item.id} item={item} onShow={show} />)}
+                {!shown.length && <p className="ex-note">Nothing here.</p>}
+              </section>
+            </>
+          )}
+        </>
+      )}
+      {view === 'team' && <TeamCoding team={team} onSaved={setData} onError={setError} />}
+      {view === 'shots' && (
+        <>
+          <Review onChanged={load} />
+          <p className="ex-note">Your own screenshots are checked by your faculty.</p>
+        </>
+      )}
+      {connecting && data && <Connect handle={data.handle} onClose={() => setConnecting(false)} onSaved={setData} />}
+      {panel?.kind === 'read' && <ReadSheet item={panel.item} onClose={close} onSolved={() => show('upload', panel.item)} />}
+      {panel?.kind === 'upload' && (
+        <UploadSheet key={panel.item.id} item={panel.item} onClose={close} onSaved={(next) => { setData(next); close(); toast('Sent for a check'); }} />
+      )}
+      {panel?.kind === 'sent' && <SentSheet item={panel.item} onClose={close} onReplace={() => show('upload', panel.item)} />}
+    </>
+  );
+}

@@ -1,0 +1,5 @@
+# HTTPS in front of the app. Caddy gets and renews the certificate itself.
+# Replace the name with yours; it must point to this server.
+quiz.example.edu {
+	reverse_proxy 127.0.0.1:3000
+}

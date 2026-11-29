@@ -1,0 +1,113 @@
+/* XP, badges, streaks and leaderboards. */
+
+/* Tier colours: none, Bronze, Silver, Gold, Platinum, Legendary */
+.t0 { --tc: var(--mute) } .t1 { --tc: #b4713a } .t2 { --tc: #8d99ab } .t3 { --tc: #d19c0b } .t4 { --tc: #2b9db3 } .t5 { --tc: #9440c4 }
+
+.rw-medal { width: 52px; height: 52px; flex: none; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--tc) 22%, var(--surface)); border: 2px solid var(--tc); color: color-mix(in srgb, var(--tc), var(--ink) 35%) }
+.rw-medal svg { width: 24px; height: 24px }
+.rw-medal.t0 { background: transparent; border-style: dashed; border-color: var(--line); color: var(--mute) }
+.rw-pin { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--tc) 24%, var(--surface)); border: 1.5px solid var(--tc); color: color-mix(in srgb, var(--tc), var(--ink) 40%) }
+.rw-pin svg { width: 12px; height: 12px }
+
+/* Level, streak and rank */
+.rw-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px }
+.rw-stat { --cr: var(--r-card); border: 1px solid var(--edge); padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+.rw-stat small { font-size: 12px; color: var(--mute) }
+.rw-stat b { font: 500 30px/1.1 var(--fd); font-variant-numeric: tabular-nums }
+.rw-stat b span { font: 500 14px var(--f); color: var(--mute) }
+.rw-bar { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden }
+.rw-bar i { display: block; height: 100%; border-radius: 4px; background: var(--acc) }
+
+/* Home */
+.rw-home { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start }
+.rw-home .panel { gap: 4px }
+.rw-home .panel h2 { margin-bottom: 4px }
+.rw-line { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line) }
+.rw-line:last-child { border-bottom: 0; padding-bottom: 0 }
+.rw-line > div { flex: 1; min-width: 0 }
+.rw-line strong { display: block; font-size: 14px; overflow-wrap: anywhere }
+.rw-line small { display: block; font-size: 12px; color: var(--mute) }
+.rw-line .btn { flex: none }
+.rw-score { font: 500 18px var(--fd); font-variant-numeric: tabular-nums; white-space: nowrap; color: inherit; text-decoration: none }
+
+/* The new part of the result screen */
+.rw-earned { align-self: stretch; text-align: left; border-radius: 14px }
+
+/* A year of activity */
+.rw-heat { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-auto-columns: minmax(0, 1fr); gap: 3px; width: 100% }
+.rw-heat i { aspect-ratio: 1; border-radius: 3px; background: color-mix(in srgb, var(--ink) 8%, transparent) }
+.rw-heat i.l1, .rw-key i.l1 { background: color-mix(in srgb, var(--acc) 28%, var(--surface)) }
+.rw-heat i.l2, .rw-key i.l2 { background: color-mix(in srgb, var(--acc) 52%, var(--surface)) }
+.rw-heat i.l3, .rw-key i.l3 { background: color-mix(in srgb, var(--acc) 76%, var(--surface)) }
+.rw-heat i.l4, .rw-key i.l4 { background: var(--acc) }
+.rw-heat i.later { background: transparent }
+.rw-heat i[data-day]:hover, .rw-heat i.on { outline: 2px solid var(--ink2); outline-offset: 1px }
+/* What happened on the square under the pointer */
+.rw-heat-box { position: relative }
+.rw-tip { position: absolute; z-index: 5; pointer-events: none; white-space: nowrap; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 16px rgba(0, 0, 0, .22); color: var(--ink) }
+.rw-tip strong { font-size: 13px; font-weight: 600 }
+.rw-tip span { font-size: 12px; color: var(--mute) }
+.rw-months { display: grid; gap: 3px; font-size: 11px; color: var(--mute) }
+.rw-months span { grid-row: 1; white-space: nowrap; width: 0 }
+.rw-key { display: flex; gap: 4px; align-items: center; justify-content: flex-end; font-size: 11px; color: var(--mute) }
+.rw-key i { width: 11px; height: 11px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 8%, transparent) }
+
+/* Badge tiles */
+.rw-heading { font-size: 16px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px }
+.rw-heading span { font-weight: 400 }
+.rw-badges { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px }
+.rw-badge { --cr: var(--r-card); border: 1px solid var(--edge); padding: 14px; display: flex; gap: 12px; align-items: flex-start; min-width: 0 }
+.rw-badge > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px }
+.rw-badge strong { font-size: 14px }
+.rw-badge small { font-size: 12px; color: var(--mute) }
+.rw-badge .tier { font-size: 12px; font-weight: 700; color: color-mix(in srgb, var(--tc), var(--ink) 40%) }
+.rw-show { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); min-height: 32px; cursor: pointer }
+.rw-show input { width: 18px; height: 18px; accent-color: var(--acc); margin: 0 }
+.rw-show input:disabled { cursor: default }
+
+/* Leaderboards. Your own row stays on screen however far the list is scrolled. */
+.rw-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
+.rw-row { display: grid; grid-template-columns: 36px 36px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface) }
+.rw-row .no { font: 600 14px var(--fm); text-align: center; min-width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center }
+.rw-row.p1 { --mc: #d19c0b } .rw-row.p2 { --mc: #8d99ab } .rw-row.p3 { --mc: #b4713a }
+.rw-row.p1, .rw-row.p2, .rw-row.p3 { background: color-mix(in srgb, var(--mc) 14%, var(--surface)); border-color: color-mix(in srgb, var(--mc) 50%, transparent) }
+.rw-row.p1 .no, .rw-row.p2 .no, .rw-row.p3 .no { background: var(--mc); color: #201600 }
+.rw-row.me { border: 2px solid var(--acc); position: sticky; top: 82px; bottom: 12px; z-index: 2 }
+.rw-row .avatar { width: 36px; height: 36px; font-size: 12px }
+.rw-row .anon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--mute) }
+.rw-row .anon svg { width: 18px; height: 18px }
+.rw-row strong { display: block; font-size: 14px; overflow-wrap: anywhere }
+.rw-row small { display: block; font-size: 12px; color: var(--mute) }
+.rw-pins { display: flex; gap: 4px }
+.rw-xp { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; font-size: 14px }
+.rw-more { align-self: center }
+/* Inside a side panel there is no top bar to clear. */
+.sheet .rw-row { grid-template-columns: 30px 36px minmax(0, 1fr) auto; gap: 8px; padding: 8px 10px }
+.sheet .rw-row .rw-pins { display: none }
+.sheet .rw-row.me { top: 0; bottom: 0 }
+
+/* A new badge */
+.rw-unlock { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px }
+.rw-unlock .rw-medal { width: 96px; height: 96px; border-width: 3px; animation: rw-pop .6s cubic-bezier(.2, 1.6, .4, 1) both }
+.rw-unlock .rw-medal svg { width: 44px; height: 44px }
+.rw-unlock strong { font-size: 18px }
+@keyframes rw-pop { from { transform: scale(.3) rotate(-25deg); opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { .rw-unlock .rw-medal { animation: none } }
+
+.rw-note { border-radius: 14px; padding: 10px 14px; display: flex; gap: 10px; align-items: flex-start; font-size: 13px; background: color-mix(in srgb, var(--warn) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent) }
+.rw-note svg { width: 18px; height: 18px; flex: none }
+.rw-note span { min-width: 0; overflow-wrap: anywhere }
+
+@media (max-width: 900px) { .rw-home { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 767px) {
+  .rw-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .rw-stats > :first-child { grid-column: 1 / -1 }
+  .rw-stat { padding: 10px 12px }
+  .rw-stat b { font-size: 22px }
+  .rw-row { grid-template-columns: 30px 36px minmax(0, 1fr) auto; gap: 8px; padding: 8px 10px }
+  .rw-row .rw-pins { display: none }
+  .rw-row.me { top: 78px; bottom: calc(92px + env(safe-area-inset-bottom)) }
+  .rw-badges { grid-template-columns: minmax(0, 1fr) }
+  .rw-line { flex-wrap: wrap; row-gap: 8px }
+  .rw-line > div { flex-basis: 150px }
+}

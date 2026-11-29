@@ -1,0 +1,212 @@
+// Screenshot proof: a student sends pictures of a solve, the faculty or their team lead look at them,
+// and confirming one gives the XP. The server decides who may see and decide each one.
+import { createHash, randomBytes } from 'node:crypto';
+import { HttpError } from '../../lib/httpError.js';
+import { withTransaction } from '../../lib/sql.js';
+import * as v from '../../lib/validate.js';
+import { webAddress } from '../teams/learning.rules.js';
+import { CODING_XP, platformName, readPictures, SHOT_DAYS, STUDENT_SHOT_BYTES } from './rules.js';
+
+const notFound = (what) => new HttpError(404, 'not_found', `${what} not found`);
+const forbidden = (message) => new HttpError(403, 'forbidden', message);
+const conflict = (message) => new HttpError(409, 'conflict', message);
+const VIEWS = ['waiting', 'confirmed', 'rejected'];
+const LIST_MAX = 60;
+const HOUR = 3_600_000;
+// Whole seconds: the database would otherwise round, and a time read back must match exactly.
+const wholeNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+
+export function proofService({ db, model, coding, store }) {
+  const unlink = (names) => store.remove(names).catch((error) => console.error('could not remove a screenshot:', error.code || error.message));
+
+  async function teamOf(user) {
+    const team = await coding.teamLedBy(user.id);
+    if (!team) throw forbidden('Only a team lead can do that');
+    return { ...team, memberIds: (await coding.activeStudents({ teamId: team.id })).map((m) => m.id) };
+  }
+
+  /** One review list. `team` limits it to a lead's members, leaving the lead's own out. */
+  async function list(view, team = null, leadId = null) {
+    if (!VIEWS.includes(view)) throw v.bad('Choose which list');
+    const userIds = team ? team.memberIds.filter((id) => id !== leadId) : null;
+    const [rows, counts] = await Promise.all([model.review({ view, userIds, limit: LIST_MAX }), model.counts({ userIds })]);
+
+    const shots = await model.shotsOf([...new Set(rows.map((row) => row.userId))]);
+    const hashesOf = (shot) => [shot.fileHash, shot.sourceHash].filter(Boolean);
+    const mine = (row) => shots.filter((shot) => shot.problemId === row.problemId && shot.userId === row.userId);
+    const senders = await model.sendersOf([...new Set(rows.flatMap((row) => mine(row).flatMap(hashesOf)))]);
+    const known = team ? new Set(team.memberIds) : null;
+
+    /** Others who sent a very same file. A lead is not told names from outside their team. */
+    const same = (row, own) => {
+      const hashes = new Set(own.flatMap(hashesOf));
+      const names = senders
+        .filter((other) => other.userId !== row.userId && hashesOf(other).some((hash) => hashes.has(hash)))
+        .map((other) => (known && !known.has(other.userId) ? 'another student' : other.name));
+      return [...new Set(names)];
+    };
+
+    return {
+      view,
+      xpEach: CODING_XP,
+      counts,
+      items: rows.map((row) => {
+        const own = mine(row);
+        return {
+          problemId: row.problemId,
+          userId: row.userId,
+          name: row.name,
+          regId: row.regId,
+          team: row.team,
+          title: row.title,
+          platform: platformName(row),
+          written: row.platform === 'own',
+          proofUrl: row.proofUrl,
+          note: row.note,
+          reason: row.reason,
+          sentAt: row.sentAt,
+          decidedAt: row.decidedAt,
+          decidedBy: row.decidedBy,
+          decidedByLead: row.decidedByRole === 'student',
+          // A lead cannot decide one that faculty have taken back.
+          held: Boolean(row.facultyOnly),
+          shots: own.filter((shot) => shot.storedName).map((shot) => shot.id),
+          deleted: own.length > 0 && own.every((shot) => !shot.storedName),
+          same: same(row, own),
+        };
+      }),
+    };
+  }
+
+  /** Confirms (giving the XP) or sends back with a reason. */
+  async function decide(by, problemId, userId, body, { lead = false } = {}) {
+    const ok = v.bool(body?.ok, 'Confirm');
+    const reason = ok ? null : v.text(body?.reason, 'Reason', { max: 300 });
+    const sentAt = body?.sentAt ? new Date(body.sentAt) : null;
+    if (sentAt && Number.isNaN(sentAt.getTime())) throw v.bad('Reload the list and try again');
+    const problem = await coding.problem(problemId);
+    if (!problem) throw notFound('Problem');
+    if (!(await coding.isAssigned(problemId, userId))) throw notFound('Problem');
+    await withTransaction(db, async (connection) => {
+      const done = await model.decide(connection, { problemId, userId, ok, reason, by, now: wholeNow(), sentAt, lead });
+      if (!done) throw conflict('That is no longer waiting to be checked. Reload to see it as it is now.');
+      if (ok) await coding.award(connection, userId, problem.problemKey, CODING_XP, new Date());
+    });
+  }
+
+  async function purge(now = Date.now()) {
+    const old = await model.expired(new Date(now - SHOT_DAYS * 24 * HOUR));
+    await store.remove(old.map((shot) => shot.storedName));
+    await model.forgetFiles(old.map((shot) => shot.id));
+    // Files left behind by a removed problem or student. New ones are skipped: their row may be on its way.
+    const kept = await model.storedNames();
+    const loose = [];
+    for (const name of await store.list()) {
+      if (kept.has(name)) continue;
+      const info = await store.info(name);
+      if (info && now - info.mtimeMs > HOUR) loose.push(name);
+    }
+    await store.remove(loose);
+    return { expired: old.length, loose: loose.length };
+  }
+
+  return {
+    list,
+    decide,
+    purge,
+
+    async send(user, problemId, body) {
+      if (!(await coding.isAssigned(problemId, user.id))) throw notFound('Problem');
+      const problem = await coding.problem(problemId);
+      if (problem.platform === 'codeforces') throw conflict('Codeforces problems are checked automatically');
+      const pictures = readPictures(body?.pictures);
+      const url = body?.url?.trim?.() ? webAddress(body.url, 'Link to your solution') : null;
+      const note = v.text(body?.note, 'Note', { max: 500, required: false });
+
+      const total = pictures.reduce((sum, p) => sum + p.data.length, 0);
+      if ((await model.storedBytes(user.id, problemId)) + total > STUDENT_SHOT_BYTES) {
+        throw conflict('You have too many screenshots being kept. Ask your faculty to check the waiting ones.');
+      }
+
+      const shots = pictures.map((p) => ({
+        storedName: `${problemId}-${user.id}-${randomBytes(9).toString('hex')}.${p.ext}`,
+        mime: p.mime,
+        bytes: p.data.length,
+        fileHash: sha256(p.data),
+        source: p.source,
+        data: p.data,
+      }));
+      const written = [];
+      let old;
+      try {
+        for (const shot of shots) {
+          await store.write(shot.storedName, shot.data);
+          written.push(shot.storedName);
+        }
+        old = await withTransaction(db, async (connection) => {
+          if ((await model.lock(connection, problemId, user.id))?.status === 'solved') throw conflict('This one is already confirmed');
+          await model.send(connection, problemId, user.id, { url, note }, wholeNow());
+          return model.replaceShots(connection, problemId, user.id, shots);
+        });
+      } catch (error) {
+        await unlink(written);
+        throw error;
+      }
+      await unlink(old);
+    },
+
+    /** The file behind one screenshot, for the student who sent it, their team lead, or faculty. */
+    async picture(user, shotId) {
+      const shot = await model.shot(shotId);
+      let may = Boolean(shot) && (user.role === 'faculty' || shot.userId === user.id);
+      if (shot && !may) {
+        const team = await coding.teamLedBy(user.id);
+        may = Boolean(team) && (await coding.activeStudents({ teamId: team.id })).some((m) => m.id === shot.userId);
+      }
+      // The same answer for "not there" and "not yours", so ids cannot be probed.
+      if (!may || !shot.storedName || !(await store.info(shot.storedName))) throw notFound('Screenshot');
+      return { path: store.pathOf(shot.storedName), mime: shot.mime };
+    },
+
+    async leadList(user, view) {
+      return list(view, await teamOf(user), user.id);
+    },
+
+    async leadDecide(user, body) {
+      const problemId = v.id(body?.problemId, 'Problem');
+      const userId = v.id(body?.userId, 'Student');
+      const team = await teamOf(user);
+      if (!team.memberIds.includes(userId)) throw forbidden('Choose members of your own team');
+      if (userId === user.id) throw forbidden('Your faculty confirms your own solves');
+      await decide(user.id, problemId, userId, body, { lead: true });
+    },
+
+    /** Faculty change their mind about a confirmed solve: the XP goes back and it waits again. */
+    async undo(problemId, userId) {
+      const problem = await coding.problem(problemId);
+      if (!problem) throw notFound('Problem');
+      await withTransaction(db, async (connection) => {
+        if (!(await model.reopen(connection, problemId, userId))) throw conflict('That is not a confirmed solve');
+        await model.takeBackAward(connection, userId, problem.problemKey);
+      });
+    },
+
+    waitingTotal: async () => (await model.counts()).waiting,
+
+    /** How many wait in a lead's team, for the number on the tab. */
+    async waitingFor(team, leadId) {
+      return (await model.counts({ userIds: team.memberIds.filter((id) => id !== leadId) })).waiting;
+    },
+
+    /** One student's own pictures, by problem. */
+    async mine(userId) {
+      const byProblem = new Map();
+      for (const shot of await model.shotsOf([userId])) {
+        if (!shot.storedName) continue;
+        byProblem.set(shot.problemId, [...(byProblem.get(shot.problemId) ?? []), shot.id]);
+      }
+      return byProblem;
+    },
+  };
+}

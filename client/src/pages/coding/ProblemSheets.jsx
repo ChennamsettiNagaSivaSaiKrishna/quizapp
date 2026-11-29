@@ -1,0 +1,228 @@
+// Faculty: add a problem, assign it, and look at who has it.
+import { Plus, Send, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { api } from '../../api/client.js';
+import { Sheet, SheetActions } from '../../components/Sheet.jsx';
+import { ErrorNote, Field, plural } from '../../components/ui.jsx';
+import { sectionLabel, useSections } from '../classes/sections.js';
+import { StudentPicker } from '../quizzes/StudentPicker.jsx';
+import { Tag } from '../teams/parts.jsx';
+import { OpenLink, siteLine, StatusTag } from './parts.jsx';
+
+/** A hint while typing; the server decides what the link really is. */
+const looksCodeforces = (url) => /^(https?:\/\/)?(www\.|mirror\.|m[123]\.)?codeforces\.com\/(problemset\/problem|contest|gym)\//i.test(url.trim());
+
+export function AddProblem({ onClose, onAdded }) {
+  const [kind, setKind] = useState('link');
+  const [url, setUrl] = useState('');
+  const [title, setTitle] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const own = kind === 'own';
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (!own && !url.trim()) return setError('Paste the problem’s link');
+    if (own && !title.trim()) return setError('Give it a title');
+    if (own && !text.trim()) return setError('Write the problem');
+    setBusy(true);
+    setError('');
+    try {
+      onAdded(await api('/coding/problems', { method: 'POST', body: { url: own ? '' : url, title, description: text } }));
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+    return undefined;
+  };
+
+  return (
+    <Sheet title="Add a problem" onClose={onClose} busy={busy}>
+      <form className="form" onSubmit={save} noValidate>
+        <div className="tabs neu-in cd-kind" role="tablist" aria-label="Where the problem comes from">
+          <button type="button" role="tab" aria-selected={!own} onClick={() => { setKind('link'); setError(''); }}>From a link</button>
+          <button type="button" role="tab" aria-selected={own} onClick={() => { setKind('own'); setError(''); }}>Write my own</button>
+        </div>
+        {!own && <Field label="Problem link"><input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" maxLength={500} placeholder="leetcode.com/problems/two-sum" /></Field>}
+        {!own && url.trim() && (
+          <div className="tm-flags">
+            {looksCodeforces(url) ? <Tag kind="good">Codeforces: checked automatically, 15 XP</Tag> : <Tag kind="info">Screenshot, then confirmed by hand, 15 XP</Tag>}
+          </div>
+        )}
+        <Field label={own ? 'Title' : 'Title (optional)'}><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} /></Field>
+        <label className="field">
+          {own ? 'Problem' : 'Description (optional)'}
+          <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={own ? 8 : 3} />
+        </label>
+        {own && <div className="tm-flags"><Tag kind="info">Screenshot, then confirmed by hand, 15 XP</Tag></div>}
+        <ErrorNote>{error}</ErrorNote>
+        <SheetActions onCancel={onClose} busy={busy}>
+          <button type="submit" className="btn btn-primary clay" disabled={busy}><Plus aria-hidden="true" />Add to my list</button>
+        </SheetActions>
+      </form>
+    </Sheet>
+  );
+}
+
+const WHO = [['everyone', 'Everyone'], ['year', 'One year'], ['section', 'One section'], ['team', 'One team'], ['students', 'Chosen students']];
+
+export function AssignProblem({ problem, onClose, onDone }) {
+  const [to, setTo] = useState('everyone');
+  const [year, setYear] = useState('');
+  const [teamId, setTeamId] = useState('');
+  const [teams, setTeams] = useState([]);
+  const [sectionId, setSectionId] = useState('');
+  const sections = useSections();
+  const [studentIds, setStudentIds] = useState([]);
+  const [due, setDue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api('/teams').then((data) => setTeams(data.items)).catch((err) => setError(err.message));
+  }, []);
+
+  const save = async (event) => {
+    event.preventDefault();
+    if (to === 'year' && !year) return setError('Choose a year');
+    if (to === 'section' && !sectionId) return setError('Choose a section');
+    if (to === 'team' && !teamId) return setError('Choose a team');
+    if (to === 'students' && !studentIds.length) return setError('Choose students');
+    setBusy(true);
+    setError('');
+    try {
+      const body = { to, due, ...(to === 'year' ? { year } : {}), ...(to === 'section' ? { sectionId } : {}), ...(to === 'team' ? { teamId } : {}), ...(to === 'students' ? { studentIds } : {}) };
+      const result = await api(`/coding/problems/${problem.id}/assign`, { method: 'POST', body });
+      onDone(result.added ? `Assigned to ${plural(result.added, 'more student')}` : 'They already have it');
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+    return undefined;
+  };
+
+  return (
+    <Sheet title={`Assign ${problem.title}`} onClose={onClose} busy={busy}>
+      <form className="form" onSubmit={save} noValidate>
+        <fieldset className="tm-pickers">
+          <legend>Who gets it</legend>
+          {WHO.filter(([id]) => id !== 'section' || sections.length).map(([id, label]) => <label key={id} className="check"><input type="radio" name="assign-to" checked={to === id} onChange={() => { setTo(id); setError(''); }} />{label}</label>)}
+        </fieldset>
+        {to === 'year' && (
+          <Field label="Year">
+            <select value={year} onChange={(e) => setYear(e.target.value)}>
+              <option value="">Choose a year</option>
+              {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>Year {n}</option>)}
+            </select>
+          </Field>
+        )}
+        {to === 'section' && (
+          <Field label="Section">
+            <select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+              <option value="">Choose a section</option>
+              {sections.map((section) => <option key={section.id} value={section.id}>{sectionLabel(section)}</option>)}
+            </select>
+          </Field>
+        )}
+        {to === 'team' && (
+          <Field label="Team">
+            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">Choose a team</option>
+              {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+            </select>
+          </Field>
+        )}
+        {to === 'students' && <StudentPicker chosen={studentIds} onChange={setStudentIds} />}
+        <Field label="Due (optional)"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+        <p className="ex-note">Students who join later do not get it by themselves. Assigning again adds only those who do not have it.</p>
+        <ErrorNote>{error}</ErrorNote>
+        <SheetActions onCancel={onClose} busy={busy}>
+          <button type="submit" className="btn btn-primary clay" disabled={busy}><Send aria-hidden="true" />Assign</button>
+        </SheetActions>
+      </form>
+    </Sheet>
+  );
+}
+
+export function ProblemSheet({ problemId, onClose, onChanged }) {
+  const [data, setData] = useState(null);
+  const [title, setTitle] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const base = `/coding/problems/${problemId}`;
+
+  useEffect(() => {
+    api(base).then((next) => { setData(next); setTitle(next.problem.title); setText(next.problem.description ?? ''); }).catch((err) => setError(err.message));
+  }, [base]);
+
+  const run = async (work) => {
+    setBusy(true);
+    setError('');
+    try {
+      await work();
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  };
+  const change = (event) => {
+    event.preventDefault();
+    run(async () => {
+      const problem = await api(base, { method: 'PATCH', body: { title, description: text } });
+      setData((now) => ({ ...now, problem }));
+      setTitle(problem.title);
+      setText(problem.description ?? '');
+    });
+  };
+  const unassign = (body) => run(async () => {
+    await api(`${base}/unassign`, { method: 'POST', body });
+    setData(await api(base));
+  });
+  const remove = () => {
+    if (!window.confirm('Remove this problem from your list? Students lose it and their record of it. XP already earned stays.')) return;
+    run(async () => {
+      await api(base, { method: 'DELETE' });
+      onClose();
+    });
+  };
+
+  return (
+    <Sheet title={data?.problem.title ?? 'Problem'} onClose={onClose} busy={busy}>
+      {!data && !error && <div className="splash" role="status"><span className="spinner" aria-hidden="true" /><span className="sr-only">Loading</span></div>}
+      <ErrorNote>{error}</ErrorNote>
+      {data && (
+        <>
+          <p className="ex-note">{siteLine(data.problem)}</p>
+          <div className="tm-actions"><OpenLink item={data.problem} /></div>
+          <form className="form" onSubmit={change} noValidate>
+            <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} /></Field>
+            <label className="field">
+              {data.problem.written ? 'Problem' : 'Description (optional)'}
+              <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={data.problem.written ? 7 : 3} />
+            </label>
+            <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? ''))}>Save changes</button>
+          </form>
+          <h3 className="tm-sub">{plural(data.students.length, 'student')} have it</h3>
+          <ul className="tm-thread">
+            {data.students.map((student) => (
+              <li key={student.id} className="tm-box cd-student">
+                <span>{student.name}<small>{student.regId}</small></span>
+                <StatusTag status={student.status} />
+                <button type="button" className="icon-btn danger" disabled={busy} onClick={() => unassign({ studentIds: [student.id] })} aria-label={`Take it back from ${student.name}`}><Trash2 /></button>
+              </li>
+            ))}
+          </ul>
+          <div className="tm-actions">
+            {data.students.length > 0 && (
+              <button type="button" className="btn btn-soft btn-sm" disabled={busy} onClick={() => window.confirm('Take this problem back from everyone?') && unassign({ all: true })}>Take back from everyone</button>
+            )}
+            <button type="button" className="btn btn-soft btn-sm danger" disabled={busy} onClick={remove}><Trash2 aria-hidden="true" />Remove from my list</button>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}

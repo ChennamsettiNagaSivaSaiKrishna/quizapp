@@ -1,0 +1,8 @@
+[Unit]
+Description=Quiz app health check
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/quiz
+# Restarts the app when it stops answering.
+ExecStart=/bin/sh -c '/usr/bin/node deploy/healthcheck.mjs || systemctl restart quiz'

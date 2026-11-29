@@ -1,0 +1,185 @@
+// SQL for screenshot proof: what a student sent, who looked at it, and the pictures' rows.
+import { marks } from '../../lib/sql.js';
+
+const LIVE_STUDENT = "u.role = 'student' AND u.deleted_at IS NULL AND u.active = 1";
+const SHOT = 'h.id, h.problem_id AS problemId, h.user_id AS userId, h.stored_name AS storedName, h.mime';
+const ASSIGNED = 'EXISTS (SELECT 1 FROM coding_assignments a WHERE a.problem_id = s.problem_id AND a.user_id = s.user_id)';
+// What each review list holds, and its order. A waiting solve needs the problem still assigned.
+const VIEWS = {
+  waiting: { where: `s.status = 'waiting' AND ${ASSIGNED}`, order: 's.sent_at, s.problem_id, s.user_id' },
+  confirmed: { where: "s.status = 'solved' AND s.decided_at IS NOT NULL", order: 's.decided_at DESC, s.problem_id, s.user_id' },
+  rejected: { where: "s.status = 'rejected'", order: 's.decided_at DESC, s.problem_id, s.user_id' },
+};
+
+/** Limits a query to some students; an empty list means none. */
+function only(userIds, params, column = 's.user_id') {
+  if (!userIds) return '';
+  params.push(...userIds);
+  return userIds.length ? ` AND ${column} IN (${marks(userIds)})` : ' AND 1 = 0';
+}
+
+export function proofModel(db) {
+  return {
+    /* ---------- Sending ---------- */
+    /** The solve's state, held until the transaction ends. */
+    async lock(connection, problemId, userId) {
+      const [[row]] = await connection.execute('SELECT status FROM coding_solves WHERE problem_id = ? AND user_id = ? FOR UPDATE', [problemId, userId]);
+      return row ?? null;
+    },
+
+    async send(connection, problemId, userId, { url, note }, now) {
+      await connection.execute(
+        `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at) VALUES (?, ?, 'waiting', ?, ?, ?)
+         ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = ?, note = ?, sent_at = ?, reason = NULL, solved_at = NULL,
+                                 decided_by = NULL, decided_at = NULL, faculty_only = 0`,
+        [problemId, userId, url, note, now, url, note, now],
+      );
+    },
+
+    /** Replaces a solve's pictures and returns the files no longer used. */
+    async replaceShots(connection, problemId, userId, shots) {
+      const [old] = await connection.execute('SELECT stored_name AS storedName FROM coding_shots WHERE problem_id = ? AND user_id = ?', [problemId, userId]);
+      await connection.execute('DELETE FROM coding_shots WHERE problem_id = ? AND user_id = ?', [problemId, userId]);
+      for (const [position, shot] of shots.entries()) {
+        await connection.execute(
+          'INSERT INTO coding_shots (problem_id, user_id, position, stored_name, mime, bytes, file_hash, source_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [problemId, userId, position, shot.storedName, shot.mime, shot.bytes, shot.fileHash, shot.source],
+        );
+      }
+      return old.map((row) => row.storedName).filter(Boolean);
+    },
+
+    /** Disk taken by one student's pictures, leaving out the solve about to be replaced. */
+    async storedBytes(userId, exceptProblemId) {
+      const [[row]] = await db.execute(
+        'SELECT COALESCE(SUM(bytes), 0) AS n FROM coding_shots WHERE user_id = ? AND problem_id <> ? AND stored_name IS NOT NULL',
+        [userId, exceptProblemId],
+      );
+      return Number(row.n);
+    },
+
+    /* ---------- Looking ---------- */
+    async shot(shotId) {
+      const [[row]] = await db.execute(`SELECT ${SHOT} FROM coding_shots h WHERE h.id = ?`, [shotId]);
+      return row ?? null;
+    },
+
+    /** Every picture row for these students, oldest position first. */
+    async shotsOf(userIds) {
+      if (!userIds.length) return [];
+      const [rows] = await db.execute(
+        `SELECT ${SHOT}, h.file_hash AS fileHash, h.source_hash AS sourceHash FROM coding_shots h
+          WHERE h.user_id IN (${marks(userIds)}) ORDER BY h.problem_id, h.user_id, h.position`,
+        userIds,
+      );
+      return rows;
+    },
+
+    /** Who else has sent one of these very files. */
+    async sendersOf(hashes) {
+      if (!hashes.length) return [];
+      const [rows] = await db.execute(
+        `SELECT h.user_id AS userId, h.file_hash AS fileHash, h.source_hash AS sourceHash, u.name
+           FROM coding_shots h JOIN users u ON u.id = h.user_id
+          WHERE h.file_hash IN (${marks(hashes)}) OR h.source_hash IN (${marks(hashes)})
+          ORDER BY h.id`,
+        [...hashes, ...hashes],
+      );
+      return rows;
+    },
+
+    async review({ view, userIds = null, limit }) {
+      const params = [];
+      const scope = only(userIds, params);
+      const [rows] = await db.execute(
+        `SELECT s.problem_id AS problemId, s.user_id AS userId, s.status, s.proof_url AS proofUrl, s.note, s.reason,
+                s.sent_at AS sentAt, s.decided_at AS decidedAt, s.faculty_only AS facultyOnly,
+                d.name AS decidedBy, d.role AS decidedByRole, u.name, u.reg_id AS regId, t.name AS team,
+                p.title, p.platform, p.url
+           FROM coding_solves s JOIN users u ON u.id = s.user_id JOIN coding_problems p ON p.id = s.problem_id
+           LEFT JOIN users d ON d.id = s.decided_by
+           LEFT JOIN team_members m ON m.user_id = s.user_id
+           LEFT JOIN teams t ON t.id = m.team_id
+          WHERE ${LIVE_STUDENT} AND ${VIEWS[view].where}${scope}
+          ORDER BY ${VIEWS[view].order}
+          LIMIT ?`,
+        [...params, String(limit)],
+      );
+      return rows;
+    },
+
+    async counts({ userIds = null } = {}) {
+      const result = {};
+      for (const [view, { where }] of Object.entries(VIEWS)) {
+        const params = [];
+        const scope = only(userIds, params);
+        const [[row]] = await db.execute(
+          `SELECT COUNT(*) AS n FROM coding_solves s JOIN users u ON u.id = s.user_id WHERE ${LIVE_STUDENT} AND ${where}${scope}`,
+          params,
+        );
+        result[view] = Number(row.n);
+      }
+      return result;
+    },
+
+    /* ---------- Deciding ---------- */
+    /**
+     * Confirms or sends back one waiting solve. `sentAt`, when given, is what the checker was looking at,
+     * so pictures the student has since replaced are never confirmed unseen.
+     */
+    async decide(connection, { problemId, userId, ok, reason, by, now, sentAt, lead }) {
+      const params = [ok ? 'solved' : 'rejected', reason, ok ? now : null, by, now, problemId, userId];
+      let extra = '';
+      if (sentAt) {
+        extra += ' AND sent_at = ?';
+        params.push(sentAt);
+      }
+      if (lead) extra += ' AND faculty_only = 0';
+      const [result] = await connection.execute(
+        `UPDATE coding_solves SET status = ?, reason = ?, solved_at = ?, decided_by = ?, decided_at = ?
+          WHERE problem_id = ? AND user_id = ? AND status = 'waiting'${extra}`,
+        params,
+      );
+      return result.affectedRows > 0;
+    },
+
+    /** Puts a solve a person confirmed back to waiting, for faculty alone to decide. */
+    async reopen(connection, problemId, userId) {
+      const [result] = await connection.execute(
+        `UPDATE coding_solves SET status = 'waiting', solved_at = NULL, decided_by = NULL, decided_at = NULL, faculty_only = 1
+          WHERE problem_id = ? AND user_id = ? AND status = 'solved' AND decided_at IS NOT NULL`,
+        [problemId, userId],
+      );
+      return result.affectedRows > 0;
+    },
+
+    async takeBackAward(connection, userId, problemKey) {
+      const [[row]] = await connection.execute('SELECT xp FROM coding_awards WHERE user_id = ? AND problem_key = ? FOR UPDATE', [userId, problemKey]);
+      if (!row) return;
+      await connection.execute('DELETE FROM coding_awards WHERE user_id = ? AND problem_key = ?', [userId, problemKey]);
+      // Never below zero: the column cannot hold it.
+      await connection.execute('UPDATE user_xp SET xp = IF(xp > ?, xp - ?, 0) WHERE user_id = ?', [row.xp, row.xp, userId]);
+    },
+
+    /* ---------- Keeping the disk tidy ---------- */
+    async expired(before, limit = 500) {
+      const [rows] = await db.execute(
+        `SELECT h.id, h.stored_name AS storedName FROM coding_shots h
+           JOIN coding_solves s ON s.problem_id = h.problem_id AND s.user_id = h.user_id
+          WHERE h.stored_name IS NOT NULL AND s.status <> 'waiting' AND s.decided_at < ?
+          LIMIT ?`,
+        [before, String(limit)],
+      );
+      return rows;
+    },
+
+    async forgetFiles(shotIds) {
+      if (shotIds.length) await db.execute(`UPDATE coding_shots SET stored_name = NULL WHERE id IN (${marks(shotIds)})`, shotIds);
+    },
+
+    async storedNames() {
+      const [rows] = await db.query('SELECT stored_name AS storedName FROM coding_shots WHERE stored_name IS NOT NULL');
+      return new Set(rows.map((row) => row.storedName));
+    },
+  };
+}

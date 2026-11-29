@@ -1,0 +1,107 @@
+/*
+ * The three materials.
+ *   clay  – things you act on or remember (main buttons, quiz cards, tiles)
+ *   neu   – soft controls sitting on the page (sidebar, inputs, switches, stat cards)
+ *   glass – anything floating over the texture (top bar, menus, phone bars)
+ *
+ * Light theme: crisp and quiet. Small neutral shadows and a hairline edge; no
+ * coloured shadows or bright white halos, which read as glow on a pale page.
+ * Dark theme: small black shadows and a faint edge. No light halo round cards and no coloured glow
+ * under buttons.
+ */
+:root {
+  --neu-d: rgba(46, 34, 66, .07);
+  --edge: color-mix(in srgb, var(--ink) 8%, transparent);
+  --neu-raise: 0 1px 2px rgba(35, 25, 55, .06), 0 2px 6px -3px rgba(35, 25, 55, .08);
+  --neu-press: inset 0 1px 3px var(--neu-d);
+  --clay-raise: 0 1px 2px rgba(35, 25, 55, .06), 0 4px 12px -8px rgba(35, 25, 55, .18),
+    inset 0 -2px 3px rgba(40, 25, 10, .04), inset 0 1px 0 rgba(255, 255, 255, .45);
+  --glass: color-mix(in srgb, var(--surface) 90%, transparent);
+  --glass-solid: var(--surface);
+  --glass-br: var(--edge);
+  --glass-sh: 0 4px 14px -10px rgba(35, 25, 55, .16);
+  --raised-bg: var(--surface);
+}
+:root.dark {
+  --neu-d: rgba(0, 0, 0, .4);
+  --neu-l: color-mix(in srgb, var(--bg), #ffffff 2%);
+  --edge: rgba(255, 255, 255, .06);
+  --neu-raise: 2px 3px 8px var(--neu-d), -1px -1px 4px var(--neu-l);
+  --neu-press: inset 2px 2px 5px var(--neu-d), inset -1px -1px 3px var(--neu-l);
+  --glass: color-mix(in srgb, var(--surface) 50%, transparent);
+  --glass-br: rgba(255, 255, 255, .10);
+  --glass-sh: 0 12px 32px -12px rgba(0, 0, 0, .4);
+  --raised-bg: var(--bg);
+}
+
+.neu { background: var(--raised-bg); border: 1px solid var(--edge); border-radius: var(--r-card); box-shadow: var(--neu-raise) }
+.neu-in { background: var(--bg); border: 1px solid var(--edge); box-shadow: var(--neu-press) }
+
+.clay { background: var(--cb, var(--surface)); border-radius: var(--cr, var(--r-card)); box-shadow: var(--clay-raise) }
+:root.dark .clay {
+  box-shadow: 0 6px 14px -10px rgba(0, 0, 0, .7), inset 0 -2px 4px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(120%); backdrop-filter: blur(18px) saturate(120%);
+  border: 1px solid var(--glass-br); box-shadow: var(--glass-sh);
+}
+:root.dark .glass { -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%) }
+/* Weak phones and people who ask for less transparency get a plain surface. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass { background: var(--glass-solid) } }
+@media (prefers-reduced-transparency: reduce) { .glass { background: var(--glass-solid); backdrop-filter: none; -webkit-backdrop-filter: none } }
+
+/* Buttons */
+.btn {
+  height: 44px; padding: 0 18px; border: 0; border-radius: var(--r-ctl);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font-weight: 600; font-size: 14px; white-space: nowrap; text-decoration: none; color: var(--ink);
+  transition: transform .12s var(--ease), background-color .16s var(--ease), color .16s var(--ease);
+}
+.btn:active:not(:disabled) { transform: scale(.98) }
+.btn:disabled { opacity: .55; cursor: not-allowed }
+.btn svg { width: 18px; height: 18px; flex: none }
+.btn-sm { height: 36px; padding: 0 12px; font-size: 13px }
+.btn-primary { --cb: var(--acc); --cr: var(--r-ctl); color: var(--onacc) }
+.btn-primary:hover:not(:disabled) { --cb: color-mix(in srgb, var(--acc), #000 8%) }
+.btn-danger { --cb: color-mix(in srgb, var(--bad), #000 14%); --cr: var(--r-ctl); color: #fff }
+.btn-soft { background: var(--raised-bg); border: 1px solid var(--edge); box-shadow: var(--neu-raise) }
+.btn-soft:hover:not(:disabled) { color: var(--accink) }
+.btn-block { width: 100% }
+.danger { color: color-mix(in srgb, var(--bad), var(--ink) 25%) }
+
+.icon-btn {
+  width: 40px; height: 40px; border: 0; border-radius: var(--r-ctl); padding: 0; flex: none;
+  display: grid; place-items: center; background: transparent; color: var(--ink2);
+  transition: color .16s var(--ease), transform .12s var(--ease);
+}
+.icon-btn:hover:not(:disabled) { color: var(--accink) }
+.icon-btn:active { transform: scale(.96) }
+.icon-btn:disabled { opacity: .45; cursor: not-allowed }
+.icon-btn svg { width: 18px; height: 18px }
+.icon-btn.neu { background: var(--raised-bg); border: 1px solid var(--edge); border-radius: var(--r-ctl); box-shadow: var(--neu-raise) }
+:root.dark .btn-soft, :root.dark .icon-btn.neu { box-shadow: 2px 2px 6px var(--neu-d), -1px -1px 3px var(--neu-l) }
+
+/* Fields */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; color: var(--ink2); min-width: 0 }
+.input-wrap { position: relative; display: flex; align-items: center; height: 46px; border-radius: var(--r-ctl); padding: 0 6px 0 14px; gap: 10px; min-width: 0 }
+.input-wrap > svg { width: 18px; height: 18px; color: var(--mute); flex: none }
+.input-wrap input, .input-wrap select { flex: 1; min-width: 0; width: 100%; height: 100%; border: 0; background: transparent; outline: none; font-size: 15px; font-weight: 400; color: var(--ink) }
+.input-wrap select { cursor: pointer }
+.input-wrap select option { background: var(--surface); color: var(--ink) }
+.input-wrap input::placeholder { color: var(--mute) }
+.input-wrap:focus-within { outline: 2px solid var(--focus); outline-offset: 2px }
+.input-wrap .icon-btn { width: 36px; height: 36px }
+.input-wrap.invalid { border-color: var(--bad) }
+
+/* Switch */
+.switch { width: 52px; height: 30px; border-radius: 15px; padding: 3px; display: flex; flex: none }
+.switch .knob { --cb: var(--surface); --cr: 50%; width: 22px; height: 22px; border: 1px solid var(--edge); transition: transform .2s var(--ease) }
+.switch[aria-checked="true"] .knob { --cb: var(--acc); transform: translateX(22px) }
+
+/* Messages */
+.alert { border-radius: 12px; padding: 10px 14px; font-size: 14px; display: flex; gap: 10px; align-items: start;
+  background: color-mix(in srgb, var(--bad) 12%, var(--surface)); color: color-mix(in srgb, var(--bad), var(--ink) 35%) }
+.alert.info { background: color-mix(in srgb, var(--acc) 10%, var(--surface)); color: var(--ink) }
+.alert svg { width: 18px; height: 18px; flex: none; margin-top: 1px }

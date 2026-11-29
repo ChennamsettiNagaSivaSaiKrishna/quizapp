@@ -1,0 +1,141 @@
+/* Student quiz cards, start screen, exam and result. */
+
+/*
+ * Question states. The same four colours in every theme, so they never change meaning:
+ * green answered, yellow visited but not answered, red not visited, purple flagged.
+ */
+:root {
+  --q-ans: #1b7a4a; --q-ans-on: #ffffff;
+  --q-seen: #f5bd1f; --q-seen-on: #2b2000;
+  --q-new: #c8363d; --q-new-on: #ffffff;
+  --q-flag: #8b2fb5; --q-flag-on: #ffffff;
+}
+:root.dark {
+  --q-ans: #52c98f; --q-ans-on: #04190e;
+  --q-seen: #f2bd33; --q-seen-on: #241a00;
+  --q-new: #f27076; --q-new-on: #2b0406;
+  --q-flag: #d391f0; --q-flag-on: #240a33;
+}
+
+/* ---------- Quiz cards ---------- */
+.ex-sticker { --cb: color-mix(in srgb, var(--bad), #000 16%); --cr: 9px; display: inline-flex; flex: none; align-items: center; gap: 6px; height: 26px; padding: 0 10px; color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .06em }
+.ex-sticker i { width: 7px; height: 7px; border-radius: 50%; background: #fff }
+.ex-when { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--accink); font-variant-numeric: tabular-nums }
+.ex-when svg { width: 15px; height: 15px; flex: none }
+.ex-best { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--ink2) }
+.ex-best b { font: 500 26px/1.1 var(--fd); color: var(--ink); font-variant-numeric: tabular-nums }
+.ex-note { font-size: 12px; color: var(--mute) }
+
+/* ---------- Start screen ---------- */
+.ex-start { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start }
+.ex-rules { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px }
+.ex-rules li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 12px; font-size: 14px; color: var(--ink2) }
+.ex-rules svg { width: 18px; height: 18px; color: var(--accink); margin-top: 2px }
+.ex-checks { display: flex; flex-direction: column; gap: 8px }
+.ex-check { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; font-size: 13px; font-weight: 500 }
+.ex-check svg { width: 18px; height: 18px; flex: none }
+.ex-check .ok { color: var(--good) }
+.ex-check .no { color: var(--warn) }
+.check.ex-consent { align-items: start; gap: 10px; font-size: 14px }
+.ex-consent input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--acc) }
+
+/* ---------- Exam: no sidebar, so nothing leads away ---------- */
+.ex-page { width: 100%; max-width: 1180px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; gap: 14px;
+  padding: 12px max(12px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) }
+.ex-top { position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 20; border-radius: 20px; padding: 10px 10px 10px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; min-height: 62px }
+.ex-title { flex: 1 1 200px; min-width: 0; line-height: 1.3 }
+.ex-title small { display: block; color: var(--mute); font-size: 12px }
+.ex-title h1 { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ex-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute) }
+.ex-saved svg { width: 15px; height: 15px; flex: none; color: var(--good) }
+.ex-saved.off { color: var(--ink2) }
+.ex-saved.off svg { color: var(--warn) }
+.ex-timer { --cr: 14px; height: 42px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; font: 500 20px var(--fm); font-variant-numeric: tabular-nums; border: 1px solid var(--edge) }
+.ex-timer svg { width: 17px; height: 17px }
+.ex-timer.amber { --cb: color-mix(in srgb, var(--warn) 22%, var(--surface)); color: color-mix(in srgb, var(--warn), var(--ink) 55%) }
+.ex-timer.red { --cb: color-mix(in srgb, var(--bad) 18%, var(--surface)); color: color-mix(in srgb, var(--bad), var(--ink) 30%) }
+
+.ex-filters { display: flex; gap: 8px; flex-wrap: wrap }
+.ex-key { width: 12px; height: 12px; border-radius: 4px; flex: none }
+.ex-key.ans, .ex-chip.ans { background: var(--q-ans) }
+.ex-key.seen, .ex-chip.seen { background: var(--q-seen) }
+.ex-key.new, .ex-chip.new { background: var(--q-new) }
+.ex-key.flag, .ex-chip.flag { background: var(--q-flag) }
+.fchip[aria-pressed="true"] .ex-key { outline: 1.5px solid var(--onacc) }
+.ex-strip { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 5px 5px 8px; scrollbar-width: thin; min-height: 51px }
+.ex-chip { position: relative; flex: none; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 12px; display: grid; place-items: center; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums }
+.ex-chip.ans { color: var(--q-ans-on) }
+.ex-chip.seen { color: var(--q-seen-on) }
+.ex-chip.new { color: var(--q-new-on) }
+.ex-chip.flag { color: var(--q-flag-on) }
+.ex-chip.cur { outline: 2.5px solid var(--ink); outline-offset: 2px }
+/* Flagged and also answered. */
+.ex-chip i { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 50%; background: var(--q-ans); border: 2px solid var(--surface) }
+
+.ex-body { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 14px; align-items: start }
+.ex-paper { --cr: var(--r-card); border: 1px solid var(--edge); padding: 22px; display: flex; flex-direction: column; gap: 14px; min-width: 0 }
+.ex-meta { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 600; color: var(--mute) }
+.ex-paper h2 { font-size: 18px; font-weight: 600; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere }
+.ex-options { display: flex; flex-direction: column; gap: 10px }
+.ex-option { display: flex; align-items: center; gap: 12px; min-height: 52px; width: 100%; padding: 10px 14px; border-radius: var(--r-ctl); text-align: left; font-size: 15px; font-weight: 500; background: var(--surface); border: 1px solid var(--line); color: var(--ink) }
+.ex-option:hover { border-color: color-mix(in srgb, var(--acc) 55%, transparent) }
+.ex-option span { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.ex-option svg { width: 18px; height: 18px; flex: none }
+.ex-option b { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; flex: none; background: color-mix(in srgb, var(--ink) 8%, transparent) }
+/* The chosen option is a filled clay bar. */
+.ex-option.on { --cb: var(--acc); --cr: var(--r-ctl); background: var(--cb); color: var(--onacc); border-color: transparent; font-weight: 600 }
+.ex-option.on b { background: color-mix(in srgb, var(--onacc) 22%, transparent) }
+.ex-tf { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+.ex-tf .ex-option { justify-content: center; min-height: 88px; font-size: 18px; text-align: center }
+.ex-tf .ex-option span { flex: 0 1 auto }
+.ex-typed { display: flex; flex-direction: column; gap: 8px }
+.ex-typed .input-wrap { height: 52px }
+.ex-typed input { font-size: 16px }
+.ex-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); padding-top: 14px }
+.ex-gap { flex: 1 }
+
+.ex-side { padding: 16px; display: flex; flex-direction: column; gap: 16px; border-radius: var(--r-card) }
+.ex-side h3 { font-size: 13px; font-weight: 600 }
+.ex-meter { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; margin-top: 8px }
+.ex-meter i, .ex-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent) }
+.ex-meter i.on { background: var(--warn) }
+.ex-track { margin-top: 8px; overflow: hidden }
+.ex-track i { display: block; height: 100%; background: var(--q-ans) }
+
+.ex-nums { display: flex; flex-wrap: wrap; gap: 8px; max-height: 148px; overflow-y: auto; padding: 4px }
+.ex-warn { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center }
+.ex-warn .clay { --cr: 20px; --cb: color-mix(in srgb, var(--warn) 24%, var(--surface)); width: 60px; height: 60px; display: grid; place-items: center }
+.ex-warn svg { width: 28px; height: 28px; color: color-mix(in srgb, var(--warn), var(--ink) 45%) }
+
+/* ---------- Result ---------- */
+.ex-result-wrap { width: 100%; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px }
+.ex-result-wrap h1 { overflow-wrap: anywhere }
+.ex-result { --cr: var(--r-panel); border: 1px solid var(--edge); padding: 28px 20px; display: flex; flex-direction: column; gap: 14px; align-items: center; text-align: center }
+.ex-how { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 600; color: var(--ink2) }
+.ex-how svg { width: 18px; height: 18px; flex: none; color: var(--good) }
+.ex-how.early svg { color: var(--warn) }
+.ex-score { font: 500 64px/1 var(--fd); font-variant-numeric: tabular-nums }
+.ex-score small { font-size: 28px; color: var(--mute) }
+.ex-pct { font-weight: 700; color: var(--accink) }
+.ex-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100% }
+.ex-stat { padding: 10px; border-radius: 14px; font-size: 12px; color: var(--mute) }
+.ex-stat b { display: block; font-size: 17px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums }
+.ex-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center }
+
+@media (max-width: 860px) {
+  .ex-body { grid-template-columns: minmax(0, 1fr) }
+  .ex-side { flex-direction: row; flex-wrap: wrap; gap: 12px 24px }
+  .ex-side > div { flex: 1 1 140px }
+}
+@media (max-width: 767px) {
+  .ex-start { grid-template-columns: minmax(0, 1fr) }
+  .ex-top { padding: 10px; gap: 8px }
+  .ex-title { flex-basis: 100% }
+  .ex-top .ex-saved { flex: 1 1 100%; order: 3 }
+  .ex-timer { height: 38px; font-size: 17px; margin-right: auto }
+  .ex-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px }
+  .ex-paper { padding: 16px }
+  .ex-paper h2 { font-size: 16px }
+  .ex-foot .btn-soft { padding: 0 11px }
+  .ex-foot .btn-soft span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+}

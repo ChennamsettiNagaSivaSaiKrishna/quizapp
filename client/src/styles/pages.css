@@ -1,0 +1,40 @@
+.empty { --cr: var(--r-panel); padding: 48px 32px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px }
+.empty .empty-icon { --cb: color-mix(in srgb, var(--acc) 16%, var(--surface)); --cr: 20px; width: 64px; height: 64px; display: grid; place-items: center; color: var(--accink); margin-bottom: 4px }
+.empty .empty-icon svg { width: 28px; height: 28px }
+.empty h2 { font-size: 18px; font-weight: 600 }
+.empty p { color: var(--ink2); max-width: 440px }
+
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 24px; align-items: start }
+.panel { padding: 24px; display: flex; flex-direction: column; gap: 16px }
+.panel h2 { font-size: 16px; font-weight: 600 }
+.panel .sub { color: var(--mute); font-size: 13px; margin-top: -10px }
+.account { display: flex; gap: 16px; align-items: center }
+.account .avatar { width: 56px; height: 56px; font-size: 17px }
+.account strong { font-size: 18px; font-weight: 600; display: block }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; font-size: 14px }
+.facts dt { color: var(--mute) }
+.facts dd { margin: 0 }
+.row-actions { display: flex; gap: 12px; flex-wrap: wrap }
+.setting { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 18px }
+.setting strong { font-weight: 600; display: block }
+.theme-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px }
+.theme-card { --cr: 18px; position: relative; height: 84px; border: 0; padding: 0; overflow: hidden; text-align: left; color: var(--ink) }
+.theme-card .art { position: absolute; inset: 0 }
+.theme-card .lab { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: 10px; padding: 4px 8px }
+.theme-card .lab small { display: block; font-weight: 400; color: var(--mute); font-size: 11px }
+.theme-card .dot { width: 12px; height: 12px; border-radius: 50%; flex: none }
+.theme-card[aria-pressed="true"] { outline: 2.5px solid var(--accink); outline-offset: 3px }
+
+.more-list { padding: 8px; display: flex; flex-direction: column; gap: 4px }
+.more-link { height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-radius: var(--r-ctl); text-decoration: none; color: var(--ink); font-weight: 500; background: none; border: 0; width: 100%; text-align: left; font-size: 15px }
+.more-link svg { width: 20px; height: 20px; color: var(--mute) }
+.more-link .chev { margin-left: auto }
+.more-link:hover { color: var(--accink) }
+
+@media (max-width: 1023px) { .grid-2 { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 767px) {
+  .theme-cards { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .empty { padding: 36px 20px }
+  .panel { padding: 20px }
+}

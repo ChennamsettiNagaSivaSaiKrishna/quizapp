@@ -1,0 +1,41 @@
+/* The Classes screen and a section's own page. */
+.panel.cl-year { gap: 12px }
+.cl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px }
+.cl-head small { font-size: 12px; color: var(--mute) }
+.cl-term { height: 32px; border: 0; border-radius: 999px; padding: 0 10px 0 12px; font: 600 12px var(--f); cursor: pointer; background: color-mix(in srgb, var(--acc) 13%, var(--surface)); color: var(--accink) }
+.cl-term option { background: var(--surface); color: var(--ink) }
+.cl-head .cl-actions { margin-left: auto; flex-wrap: wrap; justify-content: flex-end }
+.cl-actions a.btn { text-decoration: none }
+.cl-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 10px }
+.cl-grid li { display: flex; min-width: 0 }
+.cl-card { flex: 1; min-width: 0; min-height: 68px; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: center; gap: 2px; background: var(--surface); color: var(--ink); text-decoration: none; text-align: left }
+.cl-card strong { font: 500 18px var(--fd); overflow-wrap: anywhere }
+.cl-card small { font-size: 12px; color: var(--mute) }
+a.cl-card:hover { border-color: color-mix(in srgb, var(--acc) 55%, transparent) }
+.cl-card.cl-add { flex-direction: row; align-items: center; justify-content: center; gap: 6px; border-style: dashed; background: transparent; color: var(--accink); font: 600 14px var(--f); cursor: pointer }
+.cl-add svg { width: 16px; height: 16px }
+.cl-note { margin: 0; font-size: 13px; color: var(--mute) }
+.cl-note a { color: var(--accink); font-weight: 600 }
+.cl-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-bottom: -12px; font-size: 13px; font-weight: 600; color: var(--accink); text-decoration: none }
+.cl-back svg { width: 16px; height: 16px }
+.cl-actions { display: flex; gap: 8px; align-items: center }
+
+.panel.cl-panel { gap: 0; padding-block: 8px }
+.cl-list { list-style: none; margin: 0; padding: 0 }
+.cl-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.cl-list li:last-child { border-bottom: 0 }
+.cl-list li > div { flex: 1; min-width: 0 }
+.cl-list strong { display: block; font-size: 14px; overflow-wrap: anywhere }
+.cl-list small { display: block; font-size: 12px; color: var(--mute); overflow-wrap: anywhere }
+
+/* Choosing who to add */
+.input-wrap.cl-search { height: 44px; flex: none }
+.cl-pick { list-style: none; margin: 0; padding: 4px 12px; border-radius: 16px; max-height: 320px; overflow-y: auto }
+.cl-pick li { display: flex; gap: 10px; align-items: center; min-height: 48px; border-bottom: 1px solid var(--line); font-size: 13px }
+.cl-pick li:last-child { border-bottom: 0 }
+.cl-pick li > svg { width: 18px; height: 18px; flex: none; color: var(--bad) }
+.cl-pick label { display: flex; gap: 12px; align-items: center; width: 100%; min-height: 48px; cursor: pointer }
+.cl-pick input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--acc) }
+.cl-pick span { min-width: 0 }
+.cl-pick strong { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere }
+.cl-pick small { display: block; font-size: 12px; color: var(--mute); overflow-wrap: anywhere }

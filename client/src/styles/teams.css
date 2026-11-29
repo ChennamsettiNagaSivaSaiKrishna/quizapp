@@ -1,0 +1,95 @@
+/* Teams: cards, tasks, milestones and the task board. */
+.tm-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+
+/* Faculty list */
+.tm-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px }
+.tm-grid li { display: flex; min-width: 0 }
+.tm-card { --cr: var(--r-card); flex: 1; min-width: 0; border: 1px solid var(--edge); padding: 16px; display: flex; flex-direction: column; gap: 8px; color: var(--ink); text-decoration: none }
+.tm-card strong { font-size: 15px; overflow-wrap: anywhere }
+.tm-card small, .tm-meta { font-size: 12px; color: var(--mute); overflow-wrap: anywhere }
+
+.tm-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0 }
+.tm-flags { display: flex; gap: 6px; flex-wrap: wrap }
+.tm-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink2); white-space: nowrap }
+.tm-tag svg { width: 12px; height: 12px }
+.tm-tag.bad { background: color-mix(in srgb, var(--bad) 16%, var(--surface)); color: color-mix(in srgb, var(--bad), var(--ink) 40%) }
+.tm-tag.warn { background: color-mix(in srgb, var(--warn) 22%, var(--surface)); color: var(--ink) }
+.tm-tag.good { background: color-mix(in srgb, var(--good) 18%, var(--surface)); color: color-mix(in srgb, var(--good), var(--ink) 40%) }
+.tm-tag.info { background: color-mix(in srgb, var(--acc) 14%, var(--surface)); color: var(--accink) }
+.tm-bar { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden }
+.tm-bar i { display: block; height: 100%; border-radius: 4px; background: var(--acc) }
+
+/* Overview */
+.tm-two { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start }
+.tm-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0 }
+.panel.tm-panel { gap: 0 }
+.tm-panel h2 { margin-bottom: 8px }
+.tm-panel > .self-start { margin-top: 12px }
+.tm-line { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap }
+.tm-line:last-child { border-bottom: 0; padding-bottom: 0 }
+.tm-line > div { flex: 1 1 150px; min-width: 0 }
+.tm-line strong, .tm-link { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere }
+.tm-line small { display: block; font-size: 12px; color: var(--mute); overflow-wrap: anywhere }
+.tm-line > .avatar { width: 34px; height: 34px; font-size: 12px; flex: none }
+.tm-line > svg { width: 18px; height: 18px; flex: none; color: var(--mute) }
+.tm-line > svg.done { color: var(--good) }
+.tm-line > .tm-flags, .tm-line > .btn, .tm-line > .icon-btn { flex: none }
+.tm-line > div.tm-person { flex: 0 1 130px }
+.tm-line.tm-member > div:first-of-type { flex-basis: 130px }
+/* A milestone's edit button stays beside it, however narrow the column. */
+.tm-line.tm-mile { flex-wrap: nowrap }
+.tm-line.tm-mile > div { flex-basis: 0 }
+.tm-link { background: none; border: 0; padding: 0; text-align: left; color: var(--ink); cursor: pointer }
+.tm-link:hover { color: var(--accink) }
+
+/* Board */
+.tm-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start }
+.tm-col { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 4%, transparent); min-width: 0 }
+.tm-col h2 { font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; margin: 0 }
+.tm-task { --cr: 14px; border: 1px solid var(--edge); padding: 10px; display: flex; flex-direction: column; gap: 8px; text-align: left; color: var(--ink); min-width: 0 }
+.tm-task strong { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere }
+.tm-task .tm-top { font-size: 11px; color: var(--mute) }
+.tm-task .avatar { width: 24px; height: 24px; font-size: 10px; display: inline-grid }
+.tm-count { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px }
+.tm-count svg { width: 12px; height: 12px }
+.chips-row.tm-columns { display: none }
+
+/* Inside a task */
+.tm-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; margin: 0 }
+.tm-box { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--surface) }
+.tm-box small { display: block; font-size: 11px; color: var(--mute) }
+.tm-sub { font-size: 14px; font-weight: 600; margin: 0 }
+.tm-thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
+.tm-say { display: flex; gap: 8px; align-items: center }
+.tm-say .input-wrap { flex: 1; height: 40px }
+
+/* Team form */
+.tm-chosen { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px }
+
+/* Topics, resources and updates */
+.tm-pickers { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0 }
+.tm-pickers legend { font-size: 13px; font-weight: 500; color: var(--ink2); padding: 0; margin-bottom: 4px }
+.tm-pickers .check { display: flex; min-height: 32px; font-size: 14px; overflow-wrap: anywhere }
+.tm-bank { max-height: 220px; overflow-y: auto }
+.tm-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px }
+.tm-links a { display: inline-flex; gap: 8px; align-items: center; max-width: 100%; font-size: 13px; overflow-wrap: anywhere }
+.tm-links svg { width: 16px; height: 16px; flex: none }
+.tm-line small.tm-text { white-space: pre-wrap; font-size: 13px; color: var(--ink2) }
+.tm-line small.tm-blocked { display: flex; gap: 6px; align-items: flex-start; color: color-mix(in srgb, var(--bad), var(--ink) 40%) }
+.tm-blocked svg { width: 14px; height: 14px; flex: none; margin-top: 2px }
+.tm-resource a.btn { text-decoration: none }
+/* A long address stays short; Open shows the rest. */
+.tm-resource small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.tm-resource > .btn, .tm-resource > .icon-btn { flex: none }
+
+@media (max-width: 1100px) { .tm-board { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+@media (max-width: 900px) { .tm-two { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 767px) {
+  /* All five tabs stay in view. */
+  .tabs.tm-tabs { flex-wrap: wrap; overflow: visible }
+  .tm-board { grid-template-columns: minmax(0, 1fr) }
+  .tm-col { display: none; padding: 0; background: none }
+  .tm-col.on { display: flex }
+  .tm-col h2 { display: none }
+  .chips-row.tm-columns { display: flex }
+}

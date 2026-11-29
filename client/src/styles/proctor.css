@@ -1,0 +1,92 @@
+/* Proctoring: camera, notices, strict fullscreen, wizard options and the review screen. */
+
+/* Camera */
+.pr-cam { position: relative; border-radius: 14px; overflow: hidden; aspect-ratio: 4 / 3; background: #36324a; width: 100%; max-width: 100% }
+.pr-cam video { width: 100%; height: 100%; object-fit: cover; display: block; transform: scaleX(-1) }
+.pr-cam em { position: absolute; left: 8px; bottom: 8px; right: 8px; width: fit-content; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 8px; font-style: normal; font-size: 11px; font-weight: 700; color: #fff; background: rgba(20, 16, 34, .7) }
+.pr-cam em i { width: 7px; height: 7px; border-radius: 50%; background: var(--q-ans); flex: none }
+.pr-cam em.no i { background: var(--q-seen) }
+.pr-cam.off { display: grid; place-items: center; color: #fff }
+.pr-cam.off > svg { width: 30px; height: 30px }
+.pr-watch { display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+
+/* In the exam */
+.pr-notices { display: flex; flex-direction: column; align-items: center; gap: 8px }
+.pr-notices:empty { display: none }
+.pr-notice { border-radius: 14px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; align-self: center; max-width: 100% }
+.pr-notice > svg { width: 18px; height: 18px; color: var(--warn); flex: none }
+.pr-notice > span { min-width: 0 }
+.pr-cover { border-radius: 18px; padding: 36px 18px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; background: color-mix(in srgb, var(--ink) 20%, var(--bg)); min-width: 0 }
+.pr-cover > span { --cr: 20px; width: 60px; height: 60px; display: grid; place-items: center }
+.pr-cover h2 { font-size: 17px; font-weight: 700 }
+.pr-cover .ex-note { max-width: 36ch; font-size: 13px; color: var(--ink) }
+
+/* On narrow screens the camera sits small above the paper and stays in view. */
+@media (max-width: 860px) {
+  .ex-body.watched > .ex-side { order: -1 }
+  .ex-body.watched > .ex-side { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px 14px; align-items: start; align-content: start; padding: 12px }
+  .ex-body.watched .pr-watch { grid-row: span 2 }
+  .ex-body.watched .pr-watch .ex-note { font-size: 11px }
+  .ex-body.watched .pr-cam em { left: 4px; bottom: 4px; right: 4px; font-size: 9px; gap: 4px; padding: 1px 5px; line-height: 1.4 }
+}
+
+/* Start screen */
+.pr-start-cam { max-width: 360px; width: 100%; align-self: center }
+
+/* Wizard fine-tuning */
+.pr-group { display: flex; flex-direction: column; gap: 8px }
+.pr-group h4 { margin: 4px 0 0; font-size: 13px; font-weight: 700 }
+.pr-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; border: 0; padding: 0; margin: 0 }
+/* A long choice wraps inside its button, which grows with it. */
+.pr-seg button { height: auto; min-width: 0; min-height: 36px; justify-content: center; font-size: 12px; line-height: 1.25; padding: 4px; text-align: center }
+.pr-seg button[aria-pressed="true"] { color: var(--accink); border-color: color-mix(in srgb, var(--acc) 55%, transparent); box-shadow: var(--neu-press); background: var(--bg) }
+.pr-check { border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line) }
+.pr-check-head { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600 }
+.pr-nums { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12px; color: var(--ink2) }
+.pr-nums label { display: inline-flex; align-items: center; gap: 6px }
+.pr-nums input[type="number"], .pr-photos-count input { width: 60px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 600 13px var(--fb, inherit); text-align: center }
+.pr-nums input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--acc) }
+.pr-photos-count input { width: 84px; height: 40px }
+
+/* Review */
+.pr-level { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 700; white-space: nowrap; background: color-mix(in srgb, var(--lc) 18%, var(--surface)); color: color-mix(in srgb, var(--lc), var(--ink) 50%) }
+.pr-level i { width: 7px; height: 7px; border-radius: 50%; background: var(--lc) }
+.lv-high { --lc: var(--q-new) } .lv-medium { --lc: var(--q-seen) } .lv-low { --lc: var(--acc) } .lv-clear { --lc: var(--q-ans) }
+.pr-pick { max-width: 420px }
+.pr-pick select { text-overflow: ellipsis }
+a.btn[download] { text-decoration: none }
+.pr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
+.pr-row { display: grid; grid-template-columns: 92px minmax(0, 190px) minmax(0, 1fr) auto; gap: 14px; align-items: center; width: 100%; padding: 12px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-align: left }
+.pr-row:hover { border-color: color-mix(in srgb, var(--acc) 55%, transparent) }
+.pr-row strong { display: block; font-size: 14px; overflow-wrap: anywhere }
+.pr-row small { display: block; color: var(--mute); font-size: 12px }
+.pr-row .why { display: block; font-size: 13px; color: var(--ink2); min-width: 0 }
+.pr-row .end { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap }
+.pr-store { --cr: var(--r-card); border: 1px solid var(--edge); padding: 16px 18px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center }
+.pr-store > div:first-child { flex: 1 1 260px; min-width: 0 }
+.pr-store strong { font-size: 14px }
+.pr-store small { display: block; color: var(--mute); font-size: 12px }
+.pr-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; margin: 8px 0 4px }
+.pr-track i { display: block; height: 100%; background: var(--acc) }
+.pr-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.pr-photos figure { margin: 0; min-width: 0 }
+.pr-photos a { display: block }
+.pr-photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: #36324a }
+.pr-photos figcaption { font-size: 11px; color: var(--mute); margin-top: 4px; font-weight: 600 }
+.pr-time { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column }
+.pr-time li { display: grid; grid-template-columns: 52px 8px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px }
+.pr-time li:last-child { border-bottom: 0 }
+.pr-time time { font: 500 12px var(--fm); color: var(--mute) }
+.pr-time i { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); align-self: center }
+.pr-time i.warn { background: var(--q-new) }
+.pr-time i.face { background: var(--q-seen) }
+.pr-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px }
+.pr-facts div { border-radius: 12px; padding: 8px 10px; font-size: 11px; color: var(--mute); min-width: 0 }
+.pr-facts b { display: block; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums }
+
+@media (max-width: 767px) {
+  .pr-row { grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; padding: 10px 12px }
+  .pr-row .why { grid-column: 1 / -1 }
+  .pr-row .end { display: none }
+  .pr-facts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}

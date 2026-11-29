@@ -1,0 +1,22 @@
+[Unit]
+Description=Quiz app
+After=network-online.target mariadb.service mysql.service
+Wants=network-online.target
+
+[Service]
+User=quiz
+WorkingDirectory=/opt/quiz
+# Settings come from /opt/quiz/.env. Database updates run before every start.
+ExecStartPre=/usr/bin/node server/src/db/migrate.js
+ExecStart=/usr/bin/node server/src/server.js
+Restart=always
+RestartSec=5
+# The app may write only its own data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/quiz
+
+[Install]
+WantedBy=multi-user.target

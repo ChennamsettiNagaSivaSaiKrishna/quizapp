@@ -1,0 +1,113 @@
+/* Quiz list, wizard, student picker, questions. */
+.chips-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-top: -8px; padding: 2px }
+.fchip { display: inline-flex; flex: none; gap: 8px; align-items: center; height: 36px; padding: 0 14px; border-radius: 99px; font-size: 13px; font-weight: 600; color: var(--ink2); background: var(--surface); border: 1px solid var(--edge) }
+.fchip b { font: 500 12px var(--fm); color: var(--mute) }
+.fchip[aria-pressed="true"] { background: var(--acc); color: var(--onacc); border-color: transparent }
+.fchip[aria-pressed="true"] b { color: inherit }
+
+.qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px }
+.quiz { --cr: var(--r-card); border: 1px solid var(--edge); padding: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0 }
+.quiz-top { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.quiz .subject { font-size: 13px; color: var(--mute); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.quiz h2 { font-size: 17px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere }
+.badge { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 700; background: color-mix(in srgb, var(--sc) 16%, var(--surface)); color: color-mix(in srgb, var(--sc), var(--ink) 45%) }
+.badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--sc) }
+.st-live { --sc: var(--good) }
+.st-draft { --sc: var(--mute) }
+.st-upcoming { --sc: var(--acc) }
+.st-closed { --sc: var(--ink2) }
+.facts-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--ink2) }
+.facts-row li { display: inline-flex; gap: 6px; align-items: center }
+.facts-row svg { width: 15px; height: 15px; color: var(--mute); flex: none }
+.when-line { font-size: 13px; font-weight: 600; color: var(--accink) }
+.progress { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums }
+.progress .track { flex: 1; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow: hidden }
+.progress .track i { display: block; height: 100%; background: var(--acc); border-radius: 4px }
+.quiz-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; align-items: center }
+.quiz-actions .more { margin-left: auto }
+.list-foot { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--mute) }
+
+/* Wizard */
+.wsteps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px }
+.wsteps li { border-top: 3px solid var(--line) }
+.wsteps li.on { border-color: var(--acc) }
+.wsteps button { background: none; border: 0; padding: 6px 0 0; width: 100%; text-align: left; font-size: 11px; font-weight: 600; line-height: 1.25; color: var(--mute) }
+.wsteps li.on button { color: var(--accink) }
+.group-label { font-size: 13px; font-weight: 600; color: var(--ink2); margin-bottom: -8px }
+.quick { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.pick { height: 36px; min-width: 36px; padding: 0 12px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink2); background: var(--raised-bg); border: 1px solid var(--edge); box-shadow: var(--neu-raise) }
+.pick[aria-pressed="true"] { color: var(--accink); border-color: color-mix(in srgb, var(--acc) 55%, transparent); box-shadow: var(--neu-press); background: var(--bg) }
+.pick:disabled { opacity: .55; cursor: not-allowed }
+.pick.big { height: 48px; min-width: 120px; font-size: 15px }
+.pick svg { width: 15px; height: 15px }
+.stepper strong { min-width: 24px; text-align: center; font-size: 16px }
+.self-start { align-self: flex-start }
+.inline-add { display: flex; gap: 8px; align-items: end; flex-wrap: wrap }
+.inline-add .field { flex: 1 1 180px }
+.choice { --r-card: 16px; display: flex; gap: 12px; align-items: start; padding: 12px 14px; cursor: pointer }
+.choice input { accent-color: var(--acc); width: 18px; height: 18px; margin: 2px 0 0; flex: none }
+.choice.on { border-color: color-mix(in srgb, var(--acc) 55%, transparent) }
+.choice strong { display: block; font-size: 14px; font-weight: 600 }
+.choice small, .toggle-row small { display: block; color: var(--mute); font-size: 12px }
+.toggle-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 16px }
+.toggle-row strong { display: block; font-size: 14px; font-weight: 600 }
+.plain { border-radius: 16px; padding: 12px 14px; font-size: 13px; background: color-mix(in srgb, var(--acc) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--acc) 22%, transparent) }
+.plain strong { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--accink); margin-bottom: 4px }
+.plain svg { width: 14px; height: 14px }
+.wizard-foot { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto }
+.wizard-foot .spacer { flex: 1 }
+.wizard-foot .btn { padding: 0 14px }
+
+.picker { display: flex; flex-direction: column; gap: 8px }
+.picker-head { display: flex; justify-content: space-between; align-items: center; min-height: 36px }
+.picker-tools { display: flex; gap: 8px; flex-wrap: wrap }
+.picker-tools .input-wrap { height: 40px; flex: 1 1 150px }
+.picker-list { list-style: none; margin: 0; padding: 4px 0; border-radius: 14px; max-height: 240px; overflow-y: auto; font-size: 13px }
+.picker-list li { padding: 0 12px }
+.picker-list label { display: grid; grid-template-columns: 18px 96px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 36px; cursor: pointer }
+.picker-list li.muted { padding: 8px 12px }
+
+/* Questions */
+.back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin-bottom: -20px; font-size: 13px; font-weight: 600; text-decoration: none }
+.back svg { width: 16px; height: 16px }
+.q-meta { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center; margin-top: -12px }
+.questions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px }
+.question { --r-card: 18px; padding: 16px; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; background: var(--surface) }
+.num { --cr: 12px; --cb: color-mix(in srgb, var(--acc) 14%, var(--surface)); width: 36px; height: 36px; display: grid; place-items: center; font-weight: 700; color: var(--accink) }
+.kind { font-size: 12px; font-weight: 600; color: var(--mute) }
+.q-main > p { margin: 2px 0 10px; font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere }
+.opts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }
+.opt { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); font-size: 13px; min-width: 0 }
+.opt b { font-size: 12px; color: var(--mute) }
+.opt > span:not(.sr-only) { overflow-wrap: anywhere; min-width: 0 }
+.opt.right { background: color-mix(in srgb, var(--good) 13%, var(--surface)); border-color: color-mix(in srgb, var(--good) 45%, transparent) }
+.opt.right svg { width: 15px; height: 15px; margin-left: auto; color: var(--good); flex: none }
+.q-main > p.expl { font-size: 12px; font-weight: 400; color: var(--mute); margin: 8px 0 0 }
+.side-actions { display: flex; flex-direction: column; gap: 2px }
+.side-actions .icon-btn { width: 34px; height: 34px }
+
+textarea.area, .cell textarea { width: 100%; resize: vertical; font: inherit; color: var(--ink) }
+textarea.area { border-radius: 14px; padding: 10px 14px; font-size: 14px; font-weight: 400; min-height: 64px }
+.answers { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.answers legend { font-size: 13px; font-weight: 600; color: var(--ink2); margin-bottom: 8px; padding: 0 }
+.answer-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) 36px; gap: 8px; align-items: center }
+.answer-row > input[type="radio"] { accent-color: var(--acc); width: 18px; height: 18px; margin: 0 }
+.answer-row.typed { grid-template-columns: minmax(0, 1fr) 36px }
+.answer-row b { color: var(--mute); font-size: 13px }
+
+.qrow { content-visibility: visible }
+.urow.qrow .cells { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
+.cell.full { grid-column: 1 / -1 }
+.cell textarea, .cell select { border-radius: 10px; padding: 8px 10px; font-size: 14px; font-weight: 400; color: var(--ink); background: var(--bg); border: 1px solid var(--line) }
+.cell select { height: 36px; padding: 0 8px; width: 100% }
+.added-text { font-size: 13px; color: var(--ink2); overflow-wrap: anywhere }
+
+@media (max-width: 767px) {
+  .toolbar.quiz-filters .select { flex: 1 1 125px }
+  .back { margin-bottom: -12px }
+  .opts { grid-template-columns: minmax(0, 1fr) }
+  .question { grid-template-columns: 36px minmax(0, 1fr); padding: 12px }
+  .side-actions { grid-column: 2; flex-direction: row; justify-content: flex-end }
+  .urow.qrow .cells .cell { grid-area: auto }
+  .picker-list label { grid-template-columns: 18px 84px minmax(0, 1fr) }
+}
