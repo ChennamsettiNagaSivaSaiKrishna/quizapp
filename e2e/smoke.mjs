@@ -2617,6 +2617,7 @@ await check('topics open one at a time, several teams are chosen at once, and de
   await sheet(page).getByRole('button', { name: 'Finish' }).click();
   await page.getByRole('button', { name: 'Alpha from a file', exact: true }).waitFor();
   assert.equal(await fold('Alpha topic').getAttribute('aria-expanded'), 'true');
+  await fold('Beta topic').click();
 
   await page.getByRole('button', { name: 'Assign all of Beta topic' }).click();
   await sheet(page).getByLabel('Teams', { exact: true }).check();
