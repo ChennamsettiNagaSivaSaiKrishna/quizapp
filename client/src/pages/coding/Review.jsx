@@ -19,14 +19,14 @@ const LATE_VIEWS = [['waiting', 'Waiting for you'], ['confirmed', 'Approved'], [
 const LATE_EMPTY = { waiting: 'No late work to approve.', confirmed: 'No late work approved yet.', rejected: 'No late work sent back.' };
 const keyOf = (row) => `${row.problemId}-${row.userId}`;
 
-function Decide({ row, xp, faculty, late, busy, onConfirm, onBack }) {
+function Decide({ row, xp, faculty, late, again = false, busy, onConfirm, onBack }) {
   return (
     <>
       <div className="tm-actions">
         {faculty
           ? <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`${late ? 'Approve' : 'Confirm'} ${row.title} for ${row.name}`}><Check aria-hidden="true" />{late ? 'Approve' : 'Confirm'} +{xp} XP</button>
           : <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`Send ${row.title} for ${row.name} to faculty`}><Check aria-hidden="true" />Send to faculty</button>}
-        <button type="button" className="btn btn-soft btn-sm" onClick={onBack} disabled={busy} aria-label={`Send back ${row.title} for ${row.name}`}><Undo2 aria-hidden="true" />Send back</button>
+        {!again && <button type="button" className="btn btn-soft btn-sm" onClick={onBack} disabled={busy} aria-label={`Send back ${row.title} for ${row.name}`}><Undo2 aria-hidden="true" />Send back</button>}
       </div>
       {!faculty && <p className="ex-note">Your faculty confirms it and gives the XP.</p>}
     </>
@@ -154,9 +154,10 @@ export function Review({ faculty = false, late = false, onChanged }) {
 
   const shown = data?.view === view ? data : null;
   // Who may decide from this list: faculty any waiting one, a lead those waiting for them.
-  const open = view === 'waiting' || (faculty && view === 'leads');
+  // Faculty can also approve late work they sent back earlier.
+  const open = view === 'waiting' || (faculty && view === 'leads') || (late && view === 'rejected');
   const decisions = (row) => (
-    <Decide row={row} xp={data.xpEach} faculty={faculty} late={late} busy={busy} onConfirm={() => confirm(row)} onBack={() => { setViewing(null); setReturning(row); }} />
+    <Decide row={row} xp={data.xpEach} faculty={faculty} late={late} again={view === 'rejected'} busy={busy} onConfirm={() => confirm(row)} onBack={() => { setViewing(null); setReturning(row); }} />
   );
 
   return (

@@ -73,7 +73,8 @@ export function CodingPage() {
   const topics = data?.topics ?? [];
   const rows = (problems) => problems.map((problem) => <ProblemRow key={problem.id} problem={problem} onOpen={setOpen} onAssign={(p) => setAssigning({ problem: p })} />);
   const loose = data?.problems.filter((p) => !p.topicId) ?? [];
-  const opened = fold === undefined ? topics[0]?.id : fold;
+  const shownIds = [...topics.map((t) => t.id), ...(loose.length ? [0] : [])];
+  const opened = fold === null ? null : shownIds.includes(fold) ? fold : shownIds[0];
   const toggle = (id) => setFold(opened === id ? null : id);
 
   return (

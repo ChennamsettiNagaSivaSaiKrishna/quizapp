@@ -620,6 +620,14 @@ describe('screenshot proof', () => {
     await rest();
     const checked = (await post(agents.STU002, '/api/practice/check')).body;
     assert.deepEqual([checked.newlyEarned, checked.newlyLate], [0, 1]);
+    // Sent back, then approved after all.
+    const before = await xpOf('STU002');
+    assert.equal((await decide(other.id, ids.STU002, { ok: false, reason: 'Late' })).status, 204);
+    assert.equal((await decide(other.id, ids.STU002, { ok: false, reason: 'Again' })).status, 409, 'only approving reopens it');
+    assert.equal((await post(agents.STU001, '/api/practice/team/decide', { problemId: other.id, userId: ids.STU002, ok: true })).status, 409);
+    assert.equal((await decide(other.id, ids.STU002, { ok: true })).status, 204);
+    assert.deepEqual([item(await practice('STU002'), other.id).status, await xpOf('STU002')], ['solved', before + 15]);
+    assert.equal((await faculty.get('/api/coding/review?late=1&view=confirmed')).body.items.some((r) => r.problemId === other.id), true);
     await remove(faculty, `/api/coding/problems/${other.id}`);
     await remove(faculty, `/api/coding/problems/${made.id}`);
     await db.execute('DELETE FROM coding_handles WHERE user_id = ?', [ids.STU002]);

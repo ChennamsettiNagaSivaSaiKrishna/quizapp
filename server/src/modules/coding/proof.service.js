@@ -96,7 +96,8 @@ export function proofService({ db, model, coding, store, timeZone }) {
     if (!problem) throw notFound('Problem');
     if (!(await coding.isAssigned(problemId, userId))) throw notFound('Problem');
     await withTransaction(db, async (connection) => {
-      const what = { problemId, userId, ok, reason, by, now: wholeNow(), sentAt, lead };
+      // Faculty may change their mind about late work they sent back, and approve it after all.
+      const what = { problemId, userId, ok, reason, by, now: wholeNow(), sentAt, lead, again: ok && !lead };
       const done = lead && ok ? await model.pass(connection, what) : await model.decide(connection, what);
       if (!done) throw conflict('That is no longer waiting for you. Reload to see it as it is now.');
       if (ok && !lead) await coding.award(connection, userId, problem.problemKey, CODING_XP, new Date());

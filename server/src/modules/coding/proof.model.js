@@ -152,7 +152,7 @@ export function proofModel(db) {
      * Confirms or sends back one waiting solve. `sentAt`, when given, is what the checker was looking at,
      * so pictures the student has since replaced are never confirmed unseen.
      */
-    async decide(connection, { problemId, userId, ok, reason, by, now, sentAt, lead }) {
+    async decide(connection, { problemId, userId, ok, reason, by, now, sentAt, lead, again = false }) {
       const params = [ok ? 'solved' : 'rejected', reason, ok ? now : null, by, now, problemId, userId];
       let extra = '';
       if (sentAt) {
@@ -163,7 +163,7 @@ export function proofModel(db) {
       if (lead) extra += ` AND ${WITH_LEAD}`;
       const [result] = await connection.execute(
         `UPDATE coding_solves s SET s.status = ?, s.reason = ?, s.solved_at = ?, s.decided_by = ?, s.decided_at = ?
-          WHERE s.problem_id = ? AND s.user_id = ? AND s.status = 'waiting'${extra}`,
+          WHERE s.problem_id = ? AND s.user_id = ? AND (s.status = 'waiting'${again ? " OR (s.status = 'rejected' AND s.late = 1)" : ''})${extra}`,
         params,
       );
       return result.affectedRows > 0;
