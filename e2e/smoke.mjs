@@ -1139,6 +1139,14 @@ await check('proctoring review: levels, one attempt with photos and timeline, ex
   await done(page);
 });
 
+await add('EMP150', 'faculty', 'Review Check', 0);
+{
+  const page = await newPage();
+  await signIn(page, 'EMP150');
+  await page.waitForURL(/\/faculty$/);
+  facultyState = await page.context().storageState();
+  await page.context().close();
+}
 for (const width of [320, 768, 1280]) {
   for (const dark of [false, true]) {
     await check(`proctoring review at ${width}px ${dark ? 'dark' : 'light'}`, async () => {
@@ -2196,6 +2204,8 @@ await check('classes: semesters, moving a student, and the students list', async
   await sheet(page).getByRole('button', { name: 'Update 1 student' }).click();
   await until('Vani to be in section A', async () => (await db.query("SELECT s.name FROM users u JOIN sections s ON s.id = u.section_id WHERE u.reg_id = 'SEC004'"))[0][0]?.name === 'A');
 
+  await sheet(page).waitFor({ state: 'detached' });
+
   // Moving a team member in bulk says so first.
   await page.getByLabel('Section', { exact: true }).selectOption({ label: 'Year 4 · Section A' });
   await rowFor(page, 'Sita Section').getByRole('checkbox').check();
@@ -2286,12 +2296,12 @@ await check('sections can limit a quiz, narrow a report and be given a coding pr
   await sheet(page).getByLabel('Subject').selectOption({ index: 1 });
   await sheet(page).getByLabel('Title').fill('Only section B');
   await sheet(page).getByRole('button', { name: /^Next/ }).click();
-  await sheet(page).getByLabel('Year').selectOption('4');
+  await sheet(page).getByRole('combobox', { name: 'Year' }).selectOption('4');
   await sheet(page).getByRole('button', { name: 'Section B' }).click();
   assert.equal(await sheet(page).getByRole('button', { name: 'Section B' }).getAttribute('aria-pressed'), 'true');
   await inside(sheet(page).locator('.sheet-body'), 'quiz sections');
   await shot(page, 'quiz-sections');
-  await sheet(page).getByRole('button', { name: /^Next/ }).click();
+  await sheet(page).getByRole('button', { name: 'Save draft' }).click();
   await until('the quiz to be limited', async () => (await db.query(
     "SELECT s.name FROM tests t JOIN test_sections x ON x.test_id = t.id JOIN sections s ON s.id = x.section_id WHERE t.title = 'Only section B'",
   ))[0][0]?.name === 'B');
