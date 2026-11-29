@@ -31,7 +31,7 @@ export function ProblemUpload({ topics, topic = '', onClose, onAdded }) {
       send={send}
       describe={describe}
       onClose={onClose}
-      onAdded={onAdded}
+      onAdded={() => onAdded(topicId ? Number(topicId) : 0)}
     />
   );
 }

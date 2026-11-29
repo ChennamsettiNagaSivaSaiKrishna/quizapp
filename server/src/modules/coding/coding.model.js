@@ -233,7 +233,7 @@ export function codingModel(db) {
     async markSolved(connection, problemId, userId, at) {
       await connection.execute(
         `INSERT INTO coding_solves (problem_id, user_id, status, solved_at) VALUES (?, ?, 'solved', ?)
-         ON DUPLICATE KEY UPDATE status = 'solved', late = 0, solved_at = COALESCE(solved_at, ?)`,
+         ON DUPLICATE KEY UPDATE status = 'solved', late = 0, solved_at = COALESCE(solved_at, ?), reason = NULL, decided_by = NULL, decided_at = NULL`,
         [problemId, userId, at, at],
       );
     },

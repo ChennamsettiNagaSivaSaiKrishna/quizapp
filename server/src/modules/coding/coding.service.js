@@ -78,12 +78,13 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
     return problem;
   }
 
-  /** Reads one student's submissions and records what they have solved. Returns how many earned XP now. */
+  /** Reads one student's submissions and records what they have solved. Returns how many earned XP now, and how many are late. */
   async function refresh(userId) {
     const held = await model.handle(userId);
-    if (!held?.verified) return 0;
+    if (!held?.verified) return { earned: 0, late: 0 };
     const open = await model.openCodeforces(userId);
     let earned = 0;
+    let late = 0;
     if (open.length) {
       const submissions = await codeforces.submissions(held.handle, 50);
       for (const problem of open) {
@@ -93,7 +94,10 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
         if (!found) continue;
         // Late work gets its XP from faculty. One already waiting or sent back is left as it is.
         if (found.earns && isLate(problem.due, found.at, timeZone)) {
-          if (!problem.status) await model.lateSolve(problem.id, userId, found.at);
+          if (!problem.status) {
+            await model.lateSolve(problem.id, userId, found.at);
+            late += 1;
+          }
           continue;
         }
         await withTransaction(db, async (connection) => {
@@ -103,7 +107,7 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
       }
     }
     await model.checked(userId, new Date());
-    return earned;
+    return { earned, late };
   }
 
   function handleView(held) {
@@ -523,8 +527,8 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
       const held = await model.handle(user.id);
       if (!held?.verified) throw conflict('Connect your Codeforces name first');
       if (held.checkedAt && Date.now() - held.checkedAt.getTime() < CHECK_EVERY_MS) throw conflict('Checked a moment ago. Try again in a minute.');
-      const earned = await refresh(user.id);
-      return { ...(await mine(user)), newlyEarned: earned };
+      const { earned, late } = await refresh(user.id);
+      return { ...(await mine(user)), newlyEarned: earned, newlyLate: late };
     },
 
     /* ---------- Team leads ---------- */

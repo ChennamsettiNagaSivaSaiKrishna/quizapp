@@ -102,13 +102,19 @@ export function Practice() {
     load();
   }, [load]);
 
+  // The topic to open is decided once, when the list arrives, so sending something never swaps it.
+  useEffect(() => {
+    if (data?.items.some((item) => item.topicId)) setFold((now) => (now === undefined ? startOn(byTopic(data.items, data.items)) : now));
+  }, [data]);
+
   const check = async () => {
     setChecking(true);
     setError('');
     try {
       const next = await api('/practice/check', { method: 'POST' });
       setData(next);
-      toast(next.newlyEarned ? `Checked: ${plural(next.newlyEarned, 'new solve')}, +${next.newlyEarned * next.xpEach} XP` : 'Checked: nothing new yet');
+      toast(next.newlyEarned ? `Checked: ${plural(next.newlyEarned, 'new solve')}, +${next.newlyEarned * next.xpEach} XP`
+        : next.newlyLate ? `Checked: ${plural(next.newlyLate, 'late solve')} waiting for your faculty` : 'Checked: nothing new yet');
     } catch (err) {
       setError(err.message);
     }

@@ -140,7 +140,7 @@ export function CodingPage() {
           load();
         }} />
       )}
-      {uploading && <ProblemUpload topics={topics} topic={uploading.topic} onClose={() => setUploading(null)} onAdded={load} />}
+      {uploading && <ProblemUpload topics={topics} topic={uploading.topic} onClose={() => setUploading(null)} onAdded={(topic) => { setFold(topic); load(); }} />}
       {naming && (
         <TopicName topic={naming.topic} onClose={() => setNaming(null)} onSaved={(message, saved) => {
           setNaming(null);

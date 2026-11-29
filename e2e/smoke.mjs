@@ -2609,6 +2609,14 @@ await check('topics open one at a time, several teams are chosen at once, and de
   assert.equal(await page.getByRole('button', { name: 'Alpha topic problem', exact: true }).count(), 0);
   await overflow(page);
   await shot(page, 'accordion-faculty');
+  // Uploading into a closed topic opens it, so what was added is seen.
+  await page.getByRole('button', { name: 'Upload problems', exact: true }).click();
+  await sheet(page).getByLabel('Topic').selectOption({ label: 'Alpha topic' });
+  await sheet(page).locator('#problem-file').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('Title,Description\nAlpha from a file,Do it.') });
+  await sheet(page).getByRole('button', { name: 'Add 1 problem' }).click();
+  await sheet(page).getByRole('button', { name: 'Finish' }).click();
+  await page.getByRole('button', { name: 'Alpha from a file', exact: true }).waitFor();
+  assert.equal(await fold('Alpha topic').getAttribute('aria-expanded'), 'true');
 
   await page.getByRole('button', { name: 'Assign all of Beta topic' }).click();
   await sheet(page).getByLabel('Teams', { exact: true }).check();

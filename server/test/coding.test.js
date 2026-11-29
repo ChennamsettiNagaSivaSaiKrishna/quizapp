@@ -609,6 +609,18 @@ describe('screenshot proof', () => {
     await rest();
     await app.locals.checkCodeforces();
     assert.deepEqual([item(await practice('STU002'), made.id).status, await xpOf('STU002')], ['solved', xp + 15]);
+    // Counted by itself after all, so nothing says a person decided it.
+    assert.equal(item(await practice('STU002'), made.id).reason, null);
+    for (const view of ['confirmed', 'rejected']) assert.equal((await review(view)).items.some((r) => r.problemId === made.id), false, view);
+
+    // "Check now" says that a late one is waiting.
+    const other = (await post(faculty, '/api/coding/problems', { url: 'codeforces.com/problemset/problem/50/A', title: 'Domino piling' })).body;
+    await assign(other.id, { to: 'students', studentIds: [ids.STU002], due: '2020-01-01' });
+    submissions.set('late_one', [sent(50, 'A', 'OK', Date.now() + 2000)]);
+    await rest();
+    const checked = (await post(agents.STU002, '/api/practice/check')).body;
+    assert.deepEqual([checked.newlyEarned, checked.newlyLate], [0, 1]);
+    await remove(faculty, `/api/coding/problems/${other.id}`);
     await remove(faculty, `/api/coding/problems/${made.id}`);
     await db.execute('DELETE FROM coding_handles WHERE user_id = ?', [ids.STU002]);
   });
