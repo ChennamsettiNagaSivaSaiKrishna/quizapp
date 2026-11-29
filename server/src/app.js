@@ -91,7 +91,7 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   api.use(requireAppHeader);
   const smallJson = express.json({ limit: '100kb' });
   // Uploads and long exam papers have their own larger limit, applied after the sign-in and role checks.
-  const ownLimit = /^\/((students|faculty|teams)\/upload|coding\/problems\/upload|quizzes\/\d+\/questions\/upload|attempts\/\d+\/(state|submit)|practice\/problems\/\d+\/solved|backup\/check)\/?$/;
+  const ownLimit = /^\/((students|faculty|teams)\/upload|coding\/problems\/upload|teams\/tasks\/upload|quizzes\/\d+\/questions\/upload|attempts\/\d+\/(state|submit)|practice\/problems\/\d+\/solved|backup\/check)\/?$/;
   api.use((req, res, next) => (ownLimit.test(req.path) ? next() : smallJson(req, res, next)));
   api.use(cookieParser());
   api.use('/auth', authRoutes({ controller, requireSession }));

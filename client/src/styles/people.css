@@ -173,3 +173,7 @@ input[type="checkbox"] { accent-color: var(--acc); width: 18px; height: 18px; ma
   .two { grid-template-columns: minmax(0, 1fr) }
 }
 .sheet-head h2 { min-width: 0; overflow-wrap: anywhere }
+
+/* A row of an uploaded file, shown as name and detail. */
+.urow.up-row strong, .urow.up-row small { overflow-wrap: anywhere }
+.urow.up-row small { color: var(--mute); font-size: 12px }

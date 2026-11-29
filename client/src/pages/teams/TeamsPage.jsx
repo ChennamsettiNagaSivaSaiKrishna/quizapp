@@ -1,5 +1,5 @@
 // Faculty: every team with its progress, making teams by hand or from a sheet, and export.
-import { ChevronDown, Download, Plus, Upload, UsersRound } from 'lucide-react';
+import { ChevronDown, Download, ListPlus, Plus, Upload, UsersRound } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client.js';
@@ -8,6 +8,7 @@ import { EmptyState, PageHeader } from '../../components/Page.jsx';
 import { ErrorNote, plural, useToast } from '../../components/ui.jsx';
 import { formatItems } from '../results/ResultsButton.jsx';
 import { Bar, Flags } from './parts.jsx';
+import { TaskUpload } from './TaskUpload.jsx';
 import { TeamForm } from './TeamForm.jsx';
 import { downloadTeams } from './teamsFile.js';
 import { TeamUpload } from './TeamUpload.jsx';
@@ -45,7 +46,7 @@ export function TeamsPage() {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [only, setOnly] = useState('all');
-  const [open, setOpen] = useState(null); // 'new' or 'upload'
+  const [open, setOpen] = useState(null); // 'new', 'upload' or 'tasks'
   const [error, setError] = useState('');
 
   const load = useCallback(() => api('/teams').then(setData).catch((err) => setError(err.message)), []);
@@ -64,6 +65,7 @@ export function TeamsPage() {
         action={(
           <div className="tm-actions">
             <button type="button" className="btn btn-soft btn-sm" onClick={() => setOpen('upload')}><Upload aria-hidden="true" />Upload teams</button>
+            {data?.items.length > 0 && <button type="button" className="btn btn-soft btn-sm" onClick={() => setOpen('tasks')}><ListPlus aria-hidden="true" />Upload tasks</button>}
             {data?.items.length > 0 && <Export onError={setError} />}
             <button type="button" className="btn btn-primary btn-sm clay" onClick={() => setOpen('new')}><Plus aria-hidden="true" />New team</button>
           </div>
@@ -97,6 +99,7 @@ export function TeamsPage() {
         </>
       )}
       {open === 'new' && <TeamForm space={null} onClose={() => setOpen(null)} onSaved={(space) => { toast(`Created ${space.team.name}`); navigate(`/faculty/teams/${space.team.id}`); }} />}
+      {open === 'tasks' && <TaskUpload onClose={() => setOpen(null)} onAdded={load} />}
       {open === 'upload' && <TeamUpload onClose={() => setOpen(null)} onDone={(message) => { setOpen(null); toast(message); load(); }} />}
     </>
   );

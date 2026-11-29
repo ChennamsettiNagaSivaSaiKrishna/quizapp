@@ -12,6 +12,8 @@ export function teamRoutes(teams) {
   router.post('/', async (req, res) => res.status(201).json(await teams.create(req.user, req.body)));
   // A whole class of teams is bigger than ordinary requests; parsed only after the role check.
   router.post('/upload', express.json({ limit: '1mb' }), async (req, res) => res.json(await teams.upload(req.user, req.body)));
+  // Tasks from a sheet are for faculty alone: this router is, so team leads cannot reach it.
+  router.post('/tasks/upload', express.json({ limit: '2mb' }), async (req, res) => res.json(await teams.uploadTasks(req.user, req.body)));
   router.patch('/:id', async (req, res) => res.json(await teams.update(req.user, v.id(req.params.id, 'Team'), req.body)));
   router.delete('/:id', async (req, res) => {
     await teams.remove(v.id(req.params.id, 'Team'));

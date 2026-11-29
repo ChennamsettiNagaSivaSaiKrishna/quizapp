@@ -101,6 +101,60 @@ describe('teams', () => {
   });
 });
 
+describe('tasks from a sheet', () => {
+  const upload = (rows, extra = {}, agent = faculty) => post(agent, '/api/teams/tasks/upload', { rows, ...extra });
+  const titles = async (teamId) => (await space(faculty, teamId)).tasks.map((task) => task.title).sort();
+
+  test('only faculty may, and a check writes nothing', async () => {
+    await post(faculty, `/api/workspace/${orbit}/milestones`, { title: 'Review one' });
+    const rows = [
+      { row: 2, team: 'orbit', title: 'Sheet: design', regId: 'stu002', due: '2030-01-05', priority: 'High', details: 'Draw it', milestone: 'review ONE' },
+      { row: 3, team: 'Kestrel', title: 'Sheet: design' },
+      { row: 4, team: 'Nobody', title: 'x' },
+      { row: 5, team: 'Orbit', title: '' },
+      { row: 6, team: 'Orbit', title: 'x', regId: 'STU004' },
+      { row: 7, team: 'Orbit', title: 'x', due: '5 Jan' },
+      { row: 8, team: 'Orbit', title: 'x', priority: 'urgent' },
+      { row: 9, team: 'Kestrel', title: 'x', milestone: 'Review one' },
+      { row: 10, team: 'ORBIT', title: 'sheet: DESIGN', regId: 'STU002' },
+      { row: 11, team: '', title: 'x' },
+    ];
+    assert.equal((await upload(rows, { dryRun: true }, agents.STU001)).status, 403, 'a team lead');
+    assert.equal((await upload(rows, {}, agents.STU002)).status, 403);
+    assert.equal((await upload([], { dryRun: true })).status, 400);
+    const before = [await titles(orbit), await titles(kestrel)];
+
+    const checked = await upload(rows, { dryRun: true });
+    assert.equal(checked.status, 200, checked.text);
+    assert.deepEqual(checked.body.ready.map((r) => [r.row, r.team, r.assignee, r.priority, r.due]),
+      [[2, 'Orbit', 'Test STU002', 'high', '2030-01-05'], [3, 'Kestrel', null, 'normal', null]]);
+    assert.deepEqual(checked.body.skipped.map((r) => r.row), [4, 5, 6, 7, 8, 9, 10, 11]);
+    assert.match(checked.body.skipped[2].reason, /STU004 is not in Orbit/);
+    assert.match(checked.body.skipped[6].reason, /same task as row 2/);
+    assert.deepEqual([await titles(orbit), await titles(kestrel)], before);
+
+    const added = await upload(rows);
+    assert.equal(added.body.created, 2, added.text);
+    const made = (await space(faculty, orbit)).tasks.find((task) => task.title === 'Sheet: design');
+    const detail = (await faculty.get(tasksUrl(orbit, `/${made.id}`))).body;
+    assert.deepEqual([detail.details, detail.assigneeId, detail.priority, detail.due, detail.status], ['Draw it', ids.STU002, 'high', '2030-01-05', 'todo']);
+    assert.ok(detail.milestoneId);
+    assert.equal((await upload(rows)).body.created, 0, 'the same sheet again adds nothing');
+  });
+
+  test('opened from a team, a blank team means that one and other teams are refused', async () => {
+    const rows = [{ row: 2, title: 'From the team page' }, { row: 3, team: 'Kestrel', title: 'Elsewhere' }];
+    const res = await upload(rows, { teamId: orbit });
+    assert.equal(res.body.created, 1, res.text);
+    assert.deepEqual(res.body.skipped.map((r) => r.row), [3]);
+    assert.ok((await titles(orbit)).includes('From the team page'));
+    assert.ok(!(await titles(kestrel)).includes('Elsewhere'));
+    assert.equal((await upload(rows, { teamId: 999999 })).status, 404);
+    await db.execute("DELETE FROM team_tasks WHERE title IN ('From the team page', 'Sheet: design')");
+    await db.execute("DELETE FROM team_milestones WHERE title = 'Review one'");
+  });
+});
+
 describe('tasks', () => {
   let task;
 

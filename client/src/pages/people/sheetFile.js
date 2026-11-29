@@ -111,6 +111,43 @@ export async function readQuestionFile(file) {
   return rows;
 }
 
+const TASK_HEADINGS = {
+  team: ['team', 'teamname', 'group', 'groupname'],
+  title: ['task', 'title', 'tasktitle', 'taskname'],
+  regId: [...HEADINGS.regId, 'assignee', 'assignto', 'assignedto', 'member'],
+  due: ['due', 'duedate', 'dueon', 'deadline'],
+  priority: ['priority'],
+  details: ['details', 'description', 'notes'],
+  milestone: ['milestone'],
+};
+
+/**
+ * A due day as YYYY-MM-DD. Excel holds a date as a count of days; typed text may be day/month/year.
+ * Anything else goes as it is, for the server to refuse by row.
+ */
+export function dueDay(text) {
+  if (/^\d{5}(\.\d+)?$/.test(text)) return new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(text)) * 86_400_000).toISOString().slice(0, 10);
+  const parts = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(text);
+  return parts ? `${parts[3]}-${parts[2].padStart(2, '0')}-${parts[1].padStart(2, '0')}` : text;
+}
+
+export async function readTaskFile(file, { needTeam = true } = {}) {
+  const grid = await readGrid(file);
+  const at = positions(grid, TASK_HEADINGS);
+  if (at.title < 0 || (needTeam && at.team < 0)) throw new Error(`The first row must have headings, including ${needTeam ? 'Team and Task' : 'Task'}`);
+  const empty = { team: '', title: '', regId: '', due: '', priority: '', details: '', milestone: '' };
+  const rows = dataRows(grid, at).map((row) => ({ ...empty, ...row, due: dueDay(row.due ?? '') }));
+  if (!rows.length) throw new Error('The file has headings but no tasks');
+  if (rows.length > MAX_QUESTIONS) throw new Error(`Upload at most ${MAX_QUESTIONS} tasks at a time`);
+  return rows;
+}
+
+export const downloadTaskTemplate = (team = 'Team Orbit') =>
+  download(
+    [['Team', 'Task', 'Roll no', 'Due', 'Priority', 'Details', 'Milestone'], [team, 'Draw the screens', '22CS001', '2030-12-05', 'high', 'On paper first', ''], [team, 'Write the report', '', '', '', '', '']],
+    [18, 32, 12, 14, 10, 36, 16], 'Tasks', 'tasks-template.xlsx',
+  );
+
 const TEAM_HEADINGS = {
   team: ['team', 'teamname', 'group', 'groupname'],
   project: ['project', 'projecttitle', 'projectname', 'topic'],

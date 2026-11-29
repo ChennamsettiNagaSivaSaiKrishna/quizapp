@@ -359,6 +359,84 @@ export function teamsService({ config, db, model, access, learning, learningMode
       };
     },
 
+    /**
+     * Faculty only: many tasks from a sheet, for one team or several. `rows` of
+     * { row, team, title, regId, due, priority, details, milestone }. With `teamId` (opened from a team)
+     * a blank team means that one and other teams are refused. With dryRun nothing is written.
+     */
+    async uploadTasks(user, body) {
+      const rows = body?.rows;
+      if (!Array.isArray(rows) || !rows.length) throw v.bad('Select at least one row');
+      if (rows.length > MAX_UPLOAD_ROWS) throw v.bad(`Upload at most ${MAX_UPLOAD_ROWS} rows at a time`);
+      const only = v.optionalId(body.teamId, 'Team');
+
+      const [teams, people, tasks] = await Promise.all([model.all(), model.members(), model.tasks()]);
+      const lower = (text) => String(text ?? '').trim().toLowerCase();
+      const byName = new Map(teams.map((team) => [lower(team.name), team]));
+      const home = only === null ? null : teams.find((team) => team.id === only);
+      if (only !== null && !home) throw notFound();
+      // One member, or nobody, has a task of one name once.
+      const mark = (teamId, title, assigneeId) => `${teamId}|${lower(title)}|${assigneeId ?? ''}`;
+      const held = new Set(tasks.map((task) => mark(task.teamId, task.title, task.assigneeId)));
+      const counts = new Map();
+      for (const task of tasks) counts.set(task.teamId, (counts.get(task.teamId) ?? 0) + 1);
+      const milestones = new Map(); // team id -> its milestones, read once
+
+      const inFile = new Map(); // mark -> the row that had it first
+      const ready = [];
+      const skipped = [];
+      for (const [index, raw] of rows.entries()) {
+        const line = Number.isInteger(raw?.row) ? raw.row : index + 2;
+        try {
+          const name = v.text(raw?.team, 'Team', { max: 80, required: !home });
+          const team = name ? byName.get(lower(name)) : home;
+          if (!team) throw v.bad('No team with this name');
+          if (home && team.id !== home.id) throw v.bad('This row is for another team. Upload it from the Teams page.');
+          const task = readTask({
+            title: raw?.title,
+            details: raw?.details,
+            due: String(raw?.due ?? '').trim(),
+            priority: lower(raw?.priority) || 'normal',
+          });
+          let assignee = null;
+          if (lower(raw?.regId)) {
+            assignee = people.find((person) => person.teamId === team.id && lower(person.regId) === lower(raw.regId));
+            if (!assignee) throw v.bad(`${String(raw.regId).trim().toUpperCase().slice(0, 24)} is not in ${team.name}`);
+            task.assigneeId = assignee.id;
+          }
+          if (lower(raw?.milestone)) {
+            if (!milestones.has(team.id)) milestones.set(team.id, await model.milestones(team.id));
+            const milestone = milestones.get(team.id).find((item) => lower(item.title) === lower(raw.milestone));
+            if (!milestone) throw v.bad(`${team.name} has no milestone of this name`);
+            task.milestoneId = milestone.id;
+          }
+          const key = mark(team.id, task.title, task.assigneeId);
+          if (held.has(key)) throw conflict('This task is already there');
+          if (inFile.has(key)) throw conflict(`The same task as row ${inFile.get(key)}`);
+          if ((counts.get(team.id) ?? 0) >= MAX_TASKS) throw conflict(`A team can have at most ${MAX_TASKS} tasks`);
+          counts.set(team.id, (counts.get(team.id) ?? 0) + 1);
+          inFile.set(key, line);
+          ready.push({ line, team, task, assignee });
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+          skipped.push({ row: line, reason: error.message });
+        }
+      }
+
+      if (body.dryRun !== true && ready.length) {
+        await withTransaction(db, async (connection) => {
+          for (const { team, task } of ready) await model.insertTask(team.id, task, user.id, connection);
+        });
+      }
+      return {
+        created: body.dryRun === true ? 0 : ready.length,
+        ready: ready.map(({ line, team, task, assignee }) => ({
+          row: line, team: team.name, title: task.title, assignee: assignee?.name ?? null, due: task.due, priority: task.priority,
+        })),
+        skipped,
+      };
+    },
+
     /* ---------- Tasks ---------- */
     task: taskDetail,
 

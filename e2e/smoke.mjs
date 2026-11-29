@@ -2422,6 +2422,50 @@ await check('students see the top teams of their section and year', async () => 
   }
 });
 
+await check('faculty add team tasks from a file, from the Teams page and inside a team; a lead cannot', async () => {
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/teams`);
+  await page.getByRole('button', { name: 'Upload tasks' }).click();
+  // A real date cell from Excel, and one typed day first.
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ['Team', 'Task', 'Roll no', 'Due', 'Priority'],
+    ['Falcons', 'From a file: screens', 'TMB002', new Date(Date.UTC(2030, 11, 5)), 'High'],
+    ['Herons', 'From a file: report', '', '07/12/2030', ''],
+    ['Falcons', 'From a file: wrong member', 'TMB004', '', ''],
+  ], { cellDates: false }), 'Tasks');
+  await sheet(page).locator('#task-file').setInputFiles({ name: 'tasks.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) });
+  await sheet(page).locator('.count.ok b', { hasText: '2' }).waitFor();
+  await sheet(page).getByText('TMB004 is not in Falcons').waitFor();
+  await inside(sheet(page).locator('.sheet-body'), 'task upload');
+  await shot(page, 'task-file');
+  await sheet(page).getByRole('button', { name: 'Add 2 tasks' }).click();
+  await sheet(page).getByText('Added 2 tasks').waitFor();
+  await sheet(page).getByRole('button', { name: 'Finish' }).click();
+  const [made] = await db.query("SELECT title, DATE_FORMAT(due_on, '%Y-%m-%d') AS due, priority FROM team_tasks WHERE title LIKE 'From a file%' ORDER BY title");
+  assert.deepEqual(made.map((row) => [row.due, row.priority]), [['2030-12-07', 'normal'], ['2030-12-05', 'high']]);
+  await overflow(page);
+
+  const [[falcons]] = await db.query("SELECT id FROM teams WHERE name = 'Falcons'");
+  await page.goto(`${origin}/faculty/teams/${falcons.id}`);
+  await page.getByRole('button', { name: 'Upload tasks' }).click();
+  await sheet(page).locator('#task-file').setInputFiles({ name: 'tasks.csv', mimeType: 'text/csv', buffer: Buffer.from('Task\nFrom a file: inside the team') });
+  await sheet(page).getByRole('button', { name: 'Add 1 task' }).click();
+  await sheet(page).getByRole('button', { name: 'Finish' }).click();
+  await page.getByRole('tab', { name: 'Tasks' }).click();
+  await page.getByText('From a file: inside the team').first().waitFor();
+  await overflow(page);
+  await done(page);
+
+  await db.query('UPDATE teams SET lead_id = (SELECT id FROM users WHERE reg_id = ?) WHERE id = ?', ['TMB001', falcons.id]);
+  const lead = await asStudent('TMB001', 375);
+  await lead.goto(`${origin}/student/team`);
+  await lead.getByRole('tab', { name: 'Tasks' }).click();
+  await lead.getByRole('button', { name: 'Assign task' }).waitFor();
+  assert.equal(await lead.getByRole('button', { name: 'Upload tasks' }).count(), 0, 'a lead has no upload');
+  await done(lead);
+});
+
 // Last, as it replaces everything and signs everyone out.
 await check('faculty download a backup, lose data, and get all of it back from the file', async () => {
   const counts = async () => {

@@ -1,10 +1,11 @@
 // Faculty inside one team: the same screen the team sees, plus editing and removing the team.
-import { ChevronLeft, Pencil, Trash2 } from 'lucide-react';
+import { ChevronLeft, ListPlus, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { PageHeader } from '../../components/Page.jsx';
 import { ErrorNote, plural, useToast } from '../../components/ui.jsx';
+import { TaskUpload } from './TaskUpload.jsx';
 import { TeamForm } from './TeamForm.jsx';
 import { useWorkspace, Workspace } from './Workspace.jsx';
 
@@ -13,8 +14,9 @@ export function TeamDetail() {
   const toast = useToast();
   const navigate = useNavigate();
   const state = useWorkspace(`/workspace/${id}`);
-  const { space, error, setError, setSpace } = state;
+  const { space, error, setError, setSpace, load } = state;
   const [editing, setEditing] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const remove = async () => {
     if (!window.confirm(`Remove ${space.team.name}? Its ${plural(space.tasks.length, 'task')}, milestones, topics, resources, files and updates are erased. This cannot be undone.`)) return;
@@ -48,11 +50,13 @@ export function TeamDetail() {
         eyebrow={[space.team.section?.label, space.team.project, lead ? `Lead: ${lead.name}` : 'No lead: edit the team to choose one'].filter(Boolean).join(' · ')}
         actions={(
           <>
+            <button type="button" className="btn btn-soft btn-sm" onClick={() => setUploading(true)}><ListPlus aria-hidden="true" />Upload tasks</button>
             <button type="button" className="btn btn-soft btn-sm" onClick={() => setEditing(true)}><Pencil aria-hidden="true" />Edit team</button>
             <button type="button" className="btn btn-soft btn-sm danger" onClick={remove}><Trash2 aria-hidden="true" />Remove</button>
           </>
         )}
       />
+      {uploading && <TaskUpload team={{ id: space.team.id, name: space.team.name }} onClose={() => setUploading(false)} onAdded={load} />}
       {editing && <TeamForm space={space} onClose={() => setEditing(false)} onSaved={(next) => { setSpace(next); setEditing(false); toast('Team saved'); }} />}
     </>
   );

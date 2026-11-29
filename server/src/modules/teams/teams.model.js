@@ -162,8 +162,8 @@ export function teamsModel(db) {
       return Number(row.n);
     },
 
-    async insertTask(teamId, task, userId) {
-      const [result] = await db.execute(
+    async insertTask(teamId, task, userId, connection = db) {
+      const [result] = await connection.execute(
         'INSERT INTO team_tasks (team_id, milestone_id, title, details, assignee_id, created_by, priority, due_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [teamId, task.milestoneId, task.title, task.details, task.assigneeId, userId, task.priority, task.due],
       );
