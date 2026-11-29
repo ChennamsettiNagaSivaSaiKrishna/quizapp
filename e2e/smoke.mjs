@@ -2512,8 +2512,8 @@ await check('faculty keep problems under a topic: upload, assign all, add one la
   await row.locator('small').first().click();
   await sheet(page).getByText('Edit the problem').click();
   assert.equal(await sheet(page).count(), 1);
+  // The topic changes as soon as it is chosen.
   await sheet(page).getByRole('combobox', { name: 'Topic' }).selectOption('');
-  await sheet(page).getByRole('button', { name: 'Save changes' }).click();
   await until('the problem to move', async () => (await db.query("SELECT topic_id AS t FROM coding_problems WHERE title = 'Pass or fail'"))[0][0].t === null);
   await sheet(page).getByRole('button', { name: 'Close' }).click();
   await row.waitFor({ state: 'detached' });
@@ -2697,6 +2697,55 @@ await check('late work is not accepted until faculty approve it in the Late work
   await mine.getByText('Completed').waitFor();
   await mine.getByText('Late', { exact: true }).waitFor();
   await done(student);
+});
+
+await check('faculty extend late work, one or many, and move a problem to another topic', async () => {
+  // Two late screenshots, waiting.
+  const [[problem]] = await db.query("SELECT id FROM coding_problems WHERE title = 'Alpha topic problem'");
+  for (const regId of ['TMB001', 'TMB002']) {
+    const id = await userId(regId);
+    await db.query("INSERT INTO coding_assignments (problem_id, user_id, via, due_on) VALUES (?, ?, 'chosen', '2020-01-01') ON DUPLICATE KEY UPDATE due_on = '2020-01-01'", [problem.id, id]);
+    await db.query("INSERT INTO coding_solves (problem_id, user_id, status, sent_at, late) VALUES (?, ?, 'waiting', UTC_TIMESTAMP(), 1) ON DUPLICATE KEY UPDATE status = 'waiting', late = 1, sent_at = UTC_TIMESTAMP()", [problem.id, id]);
+  }
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/coding`);
+  await page.getByRole('tab', { name: 'Late work · 2' }).click();
+  await page.getByRole('button', { name: 'Extend deadline for 0 ticked' }).waitFor();
+  await page.getByRole('button', { name: 'Extend the deadline for Ranked TMB001, Alpha topic problem' }).click();
+  await sheet(page).getByRole('button', { name: 'Extend', exact: true }).click();
+  await sheet(page).getByText('Choose the new deadline').waitFor();
+  await sheet(page).getByLabel('New deadline').fill('2099-02-03');
+  await sheet(page).getByRole('button', { name: 'Extend', exact: true }).click();
+  await page.getByRole('tab', { name: 'Late work · 1' }).waitFor();
+  await page.getByLabel('Tick all 1').check();
+  await overflow(page);
+  await shot(page, 'late-extend');
+  await page.getByRole('button', { name: 'Extend deadline for 1 ticked' }).click();
+  await sheet(page).getByLabel('New deadline').fill('2099-02-04');
+  await sheet(page).getByRole('button', { name: 'Extend', exact: true }).click();
+  await page.getByText('No late work to approve.').waitFor();
+  const [dates] = await db.query("SELECT DATE_FORMAT(a.due_on, '%Y-%m-%d') AS due, s.late FROM coding_assignments a JOIN coding_solves s USING (problem_id, user_id) WHERE a.problem_id = ? ORDER BY a.due_on", [problem.id]);
+  assert.deepEqual(dates.map((row) => [row.due, row.late]), [['2099-02-03', 0], ['2099-02-04', 0]]);
+
+  // Moving a problem: from the row's menu, and from its panel.
+  await page.getByRole('tab', { name: 'Problems' }).click();
+  const alpha = page.getByRole('button', { name: 'Alpha topic', exact: true });
+  if (await alpha.getAttribute('aria-expanded') === 'false') await alpha.click();
+  await page.getByRole('button', { name: 'More for Alpha topic problem' }).click();
+  await page.getByRole('menuitem', { name: 'Move to topic' }).click();
+  await sheet(page).getByLabel('Topic').selectOption({ label: 'Beta topic' });
+  await sheet(page).getByRole('button', { name: 'Move', exact: true }).click();
+  await sheet(page).waitFor({ state: 'detached' });
+  await page.locator('.cd-topic', { has: page.getByRole('button', { name: 'Beta topic', exact: true }) }).getByRole('button', { name: 'Alpha topic problem', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Beta topic', exact: true }).getAttribute('aria-expanded'), 'true');
+  await page.getByRole('button', { name: 'Alpha topic problem', exact: true }).click();
+  await sheet(page).getByLabel('Topic').selectOption({ label: 'Alpha topic' });
+  await until('the problem to move back', async () => (await db.query(
+    "SELECT t.name FROM coding_problems p JOIN coding_topics t ON t.id = p.topic_id WHERE p.title = 'Alpha topic problem'",
+  ))[0][0]?.name === 'Alpha topic');
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  await overflow(page);
+  await done(page);
 });
 
 // Last, as it replaces everything and signs everyone out.

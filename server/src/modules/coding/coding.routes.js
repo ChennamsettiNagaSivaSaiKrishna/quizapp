@@ -37,6 +37,7 @@ export function codingRoutes(coding, proof) {
   router.post('/problems/:id/assign', async (req, res) => res.json(await coding.assign(req.user, id(req), req.body)));
   router.post('/problems/:id/unassign', async (req, res) => res.json(await coding.unassign(id(req), req.body)));
   router.post('/problems/:id/deadline', async (req, res) => res.json(await coding.deadline(id(req), req.body)));
+  router.post('/deadlines', async (req, res) => res.json(await coding.extend(req.body)));
   router.post('/problems/:id/solves/:userId', async (req, res) => {
     await proof.decide(req.user.id, id(req), student(req), req.body);
     res.status(204).end();

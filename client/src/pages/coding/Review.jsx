@@ -1,13 +1,14 @@
 // The Screenshots tab, for faculty (everyone) and team leads (their own team), and faculty's Late work
 // tab. Faculty confirm and give the XP; a lead only looks first at problems a lead assigned. The server
 // decides who may do what.
-import { Check, ChevronLeft, ChevronRight, ImageOff, Send, TriangleAlert, Undo2 } from 'lucide-react';
+import { CalendarClock, Check, ChevronLeft, ChevronRight, ImageOff, Send, TriangleAlert, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { API, api } from '../../api/client.js';
 import { Sheet, SheetActions } from '../../components/Sheet.jsx';
 import { ErrorNote, Field, useToast } from '../../components/ui.jsx';
 import { when } from '../quizzes/format.js';
 import { shortDay, Tag } from '../teams/parts.jsx';
+import { ExtendSheet } from './ExtendSheet.jsx';
 
 const FACULTY_VIEWS = [['waiting', 'Waiting for you'], ['leads', 'With team leads'], ['confirmed', 'Confirmed'], ['rejected', 'Sent back']];
 const LEAD_VIEWS = [['waiting', 'Waiting for you'], ['faculty', 'With faculty'], ['confirmed', 'Confirmed'], ['rejected', 'Sent back']];
@@ -94,6 +95,8 @@ export function Review({ faculty = false, late = false, onChanged }) {
   const [returning, setReturning] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [ticked, setTicked] = useState(() => new Set()); // late work chosen for a new deadline
+  const [extending, setExtending] = useState(null); // the rows being given one
   const base = faculty ? '/coding' : '/practice/team';
   const pictures = `${API}${faculty ? '/coding' : '/practice'}/shots`;
 
@@ -153,6 +156,14 @@ export function Review({ faculty = false, late = false, onChanged }) {
   };
 
   const shown = data?.view === view ? data : null;
+  // Late work still to be done can be given a later deadline, one card or the ticked ones at once.
+  const extendable = late && (view === 'waiting' || view === 'rejected') && shown?.items.length > 0;
+  const tickedRows = extendable ? shown.items.filter((row) => ticked.has(keyOf(row))) : [];
+  const tick = (row) => setTicked((now) => {
+    const next = new Set(now);
+    if (!next.delete(keyOf(row))) next.add(keyOf(row));
+    return next;
+  });
   // Who may decide from this list: faculty any waiting one, a lead those waiting for them.
   // Faculty can also approve late work they sent back earlier.
   const open = view === 'waiting' || (faculty && view === 'leads') || (late && view === 'rejected');
@@ -164,7 +175,7 @@ export function Review({ faculty = false, late = false, onChanged }) {
     <>
       <div className="chips-row" role="group" aria-label="Which screenshots">
         {(late ? LATE_VIEWS : faculty ? FACULTY_VIEWS : LEAD_VIEWS).map(([id, label]) => (
-          <button key={id} type="button" className="fchip" aria-pressed={view === id} onClick={() => { setError(''); setView(id); }}>
+          <button key={id} type="button" className="fchip" aria-pressed={view === id} onClick={() => { setError(''); setTicked(new Set()); setView(id); }}>
             {label}{data && <b>{data.counts[id]}</b>}
           </button>
         ))}
@@ -172,10 +183,25 @@ export function Review({ faculty = false, late = false, onChanged }) {
       <ErrorNote>{error}</ErrorNote>
       {!shown && !error && <div className="splash" role="status"><span className="spinner" aria-hidden="true" /><span className="sr-only">Loading</span></div>}
       {shown && !shown.items.length && <p className="ex-note">{(late ? LATE_EMPTY : EMPTY)[view]}</p>}
+      {extendable && (
+        <div className="tm-box cd-extend">
+          <label className="check">
+            <input type="checkbox" checked={tickedRows.length === shown.items.length}
+              onChange={(e) => setTicked(new Set(e.target.checked ? shown.items.map(keyOf) : []))} />
+            Tick all {shown.items.length}
+          </label>
+          <button type="button" className="btn btn-primary btn-sm clay" disabled={!tickedRows.length} onClick={() => setExtending(tickedRows)}>
+            <CalendarClock aria-hidden="true" />Extend deadline for {tickedRows.length} ticked
+          </button>
+        </div>
+      )}
       {shown && shown.items.length > 0 && (
         <ul className="cd-grid">
           {shown.items.map((row) => (
             <li key={keyOf(row)} className="cd-card clay">
+              {extendable && (
+                <label className="check cd-tick"><input type="checkbox" checked={ticked.has(keyOf(row))} onChange={() => tick(row)} aria-label={`Tick ${row.name} for ${row.title}`} />Tick</label>
+              )}
               {row.shots.length > 0 ? (
                 <button type="button" className="cd-pic" onClick={() => setViewing(row)} aria-label={`Look at ${row.name}’s screenshots for ${row.title}`}>
                   <img src={`${pictures}/${row.shots[0]}`} alt="" loading="lazy" />
@@ -203,6 +229,11 @@ export function Review({ faculty = false, late = false, onChanged }) {
               {row.proofUrl && <a className="cd-proof" href={row.proofUrl} target="_blank" rel="noopener noreferrer">{row.proofUrl.replace(/^https?:\/\//, '')}</a>}
               {row.same.length > 0 && <div className="tm-flags"><Tag kind="bad" icon={TriangleAlert}>Same file as {row.same.join(', ')}</Tag></div>}
               {open && decisions(row)}
+              {extendable && (
+                <button type="button" className="btn btn-soft btn-sm self-start" onClick={() => setExtending([row])} aria-label={`Extend the deadline for ${row.name}, ${row.title}`}>
+                  <CalendarClock aria-hidden="true" />Extend deadline
+                </button>
+              )}
               {view === 'confirmed' && faculty && (
                 <button type="button" className="btn btn-soft btn-sm self-start" onClick={() => undo(row)} aria-label={`Undo ${row.title} for ${row.name}`}><Undo2 aria-hidden="true" />Undo, take back XP</button>
               )}
@@ -212,6 +243,14 @@ export function Review({ faculty = false, late = false, onChanged }) {
       )}
       {shown && shown.counts[view] > shown.items.length && <p className="ex-note">Showing {shown.items.length} of {shown.counts[view]}.</p>}
       {viewing && <Viewer row={viewing} base={pictures} onClose={() => setViewing(null)}>{open && decisions(viewing)}</Viewer>}
+      {extending && (
+        <ExtendSheet items={extending} onClose={() => setExtending(null)} onDone={(message) => {
+          setExtending(null);
+          setTicked(new Set());
+          toast(message);
+          again();
+        }} />
+      )}
       {returning && <SendBack row={returning} onClose={() => setReturning(null)} onSend={(reason) => decide(returning, false, reason)} />}
     </>
   );

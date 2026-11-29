@@ -89,3 +89,7 @@
 .cd-edit summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 4px 0 }
 .cd-edit[open] summary { margin-bottom: 10px }
 .cd-teams { max-height: 220px; overflow-y: auto }
+
+/* Late work: ticking cards for a new deadline. */
+.cd-extend { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px }
+.cd-tick { font-size: 13px }

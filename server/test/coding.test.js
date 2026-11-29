@@ -633,6 +633,31 @@ describe('screenshot proof', () => {
     await db.execute('DELETE FROM coding_handles WHERE user_id = ?', [ids.STU002]);
   });
 
+  test('late work can be given a later deadline, one at a time or many at once', async () => {
+    const make = async (title) => (await post(faculty, '/api/coding/problems', { title, description: 'Do it' })).body;
+    const [one, two] = [await make('Extend one'), await make('Extend two')];
+    for (const made of [one, two]) await assign(made.id, { to: 'students', studentIds: [ids.STU002, ids.STU003], due: '2020-01-01' });
+    for (const regId of ['STU002', 'STU003']) {
+      for (const made of [one, two]) assert.equal((await send(regId, made.id, { pictures: [png(`${regId}${made.id}`)] })).status, 200);
+    }
+    const lateList = async () => (await faculty.get('/api/coding/review?late=1&view=waiting')).body.items.filter((r) => [one.id, two.id].includes(r.problemId));
+    assert.equal((await lateList()).length, 4);
+    const extend = (body, agent = faculty) => post(agent, '/api/coding/deadlines', body);
+    const items = [{ problemId: one.id, userId: ids.STU002 }, { problemId: two.id, userId: ids.STU002 }, { problemId: two.id, userId: ids.STU003 }];
+    assert.equal((await extend({ due: '2099-01-01', items }, agents.STU001)).status, 403);
+    for (const body of [{ items }, { due: '2020-01-02', items }, { due: '2099-01-01', items: [] }, { due: '2099-01-01', items: [{ problemId: 'x' }] }]) {
+      assert.equal((await extend(body)).status, 400, JSON.stringify(body));
+    }
+    assert.deepEqual((await extend({ due: '2099-01-01', items })).body, { changed: 3 });
+    const left = await lateList();
+    assert.deepEqual(left.map((r) => [r.problemId, r.userId]), [[one.id, ids.STU003]]);
+    assert.deepEqual((await review()).items.filter((r) => [one.id, two.id].includes(r.problemId)).length, 3, 'now checked as usual');
+    assert.equal(item(await practice('STU002'), two.id).due, '2099-01-01');
+    assert.equal(item(await practice('STU003'), one.id).due, '2020-01-01', 'others keep their date');
+    for (const made of [one, two]) await remove(faculty, `/api/coding/problems/${made.id}`);
+    await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
+  });
+
   test('several teams can be given a problem or a topic at once, with one deadline', async () => {
     const made = (await post(faculty, '/api/coding/problems', { title: 'For two teams', description: 'Do it' })).body;
     const [[kestrel]] = await db.query("SELECT id FROM teams WHERE name = 'Kestrel'");

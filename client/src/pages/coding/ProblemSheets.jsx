@@ -48,6 +48,44 @@ export function TopicName({ topic, onClose, onSaved }) {
   );
 }
 
+/** Moves one problem to another topic, or to none. */
+export function MoveProblem({ problem, topics, onClose, onDone }) {
+  const [topicId, setTopicId] = useState(String(problem.topicId ?? ''));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const moved = await api(`/coding/problems/${problem.id}`, { method: 'PATCH', body: { title: problem.title, topicId: topicId || null } });
+      onDone(`Moved ${moved.title} to ${moved.topic ?? 'No topic'}`, moved.topicId ?? 0);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet title={`Move ${problem.title}`} onClose={onClose} busy={busy}>
+      <form className="form" onSubmit={save} noValidate>
+        <Field label="Topic">
+          <select value={topicId} onChange={(e) => setTopicId(e.target.value)}>
+            <option value="">No topic</option>
+            {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
+          </select>
+        </Field>
+        <p className="ex-note">Students keep it and see it under the new topic.</p>
+        <ErrorNote>{error}</ErrorNote>
+        <SheetActions onCancel={onClose} busy={busy}>
+          <button type="submit" className="btn btn-primary clay" disabled={busy || topicId === String(problem.topicId ?? '')}>Move</button>
+        </SheetActions>
+      </form>
+    </Sheet>
+  );
+}
+
 export function AddProblem({ topics, topic = '', onClose, onAdded }) {
   const [kind, setKind] = useState('link');
   const [topicId, setTopicId] = useState(topic);
@@ -263,10 +301,18 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
   const change = (event) => {
     event.preventDefault();
     run(async () => {
-      const problem = await api(base, { method: 'PATCH', body: { title, description: text, topicId: topicId || null } });
+      const problem = await api(base, { method: 'PATCH', body: { title, description: text } });
       setData((now) => ({ ...now, problem }));
       setTitle(problem.title);
       setText(problem.description ?? '');
+    });
+  };
+  const move = (next) => {
+    setTopicId(next);
+    run(async () => {
+      // The title goes with it, as saved: unsaved changes to the text stay on the screen.
+      const problem = await api(base, { method: 'PATCH', body: { title: data.problem.title, topicId: next || null } });
+      setData((now) => ({ ...now, problem }));
     });
   };
   const unassign = (body) => run(async () => {
@@ -293,6 +339,17 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
         <>
           <p className="ex-note">{siteLine(data.problem)}</p>
           <div className="tm-actions"><OpenLink item={data.problem} /></div>
+          {topics.length > 0 && (
+            <>
+              <Field label="Topic">
+                <select value={topicId} onChange={(e) => move(e.target.value)} disabled={busy}>
+                  <option value="">No topic</option>
+                  {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
+                </select>
+              </Field>
+              <p className="ex-note">Moves as soon as you choose. Students keep it and see it under the new topic.</p>
+            </>
+          )}
           <details className="cd-edit">
             <summary>Edit the problem</summary>
             <form className="form" onSubmit={change} noValidate>
@@ -301,15 +358,7 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
                 {data.problem.written ? 'Problem' : 'Description (optional)'}
                 <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={data.problem.written ? 7 : 3} />
               </label>
-              {topics.length > 0 && (
-                <Field label="Topic">
-                  <select value={topicId} onChange={(e) => setTopicId(e.target.value)}>
-                    <option value="">No topic</option>
-                    {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
-                  </select>
-                </Field>
-              )}
-              <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? '') && topicId === String(data.problem.topicId ?? ''))}>Save changes</button>
+              <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? ''))}>Save changes</button>
             </form>
           </details>
           <ProblemStatus students={data.students} busy={busy} onDeadline={deadline} onTakeBack={(id) => unassign({ studentIds: [id] })} />

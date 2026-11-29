@@ -374,6 +374,30 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
       return moveDeadline(problems, body);
     },
 
+    /**
+     * A later deadline for chosen students of chosen problems, as Late work lists them:
+     * `{ due, items: [{ problemId, userId }] }`. Waiting work that is now on time leaves Late work.
+     */
+    async extend(body) {
+      const due = day(body?.due);
+      if (!due) throw v.bad('Choose the new deadline');
+      if (due < today()) throw v.bad('Choose today or a later day');
+      if (!Array.isArray(body.items) || !body.items.length) throw v.bad('Choose at least one student');
+      if (body.items.length > 2000) throw v.bad('Choose at most 2000 at a time');
+      const byProblem = new Map();
+      for (const entry of body.items) {
+        const problemId = v.id(entry?.problemId, 'Problem');
+        byProblem.set(problemId, [...(byProblem.get(problemId) ?? []), v.id(entry?.userId, 'Student')]);
+      }
+      const changed = await withTransaction(db, async (connection) => {
+        let sum = 0;
+        for (const [problemId, userIds] of byProblem) sum += await model.setDue(connection, problemId, due, [...new Set(userIds)]);
+        return sum;
+      });
+      await unlate([...byProblem.keys()]);
+      return { changed };
+    },
+
     async deadline(problemId, body) {
       await problemIn(problemId);
       return moveDeadline([problemId], body);

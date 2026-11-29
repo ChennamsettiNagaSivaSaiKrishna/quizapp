@@ -1,5 +1,5 @@
 // Faculty: the problem list by topic, who has each problem, the screenshots students send, and late work.
-import { CalendarClock, Code, FolderPlus, Pencil, Plus, Trash2, Upload, UserPlus } from 'lucide-react';
+import { ArrowRightLeft, CalendarClock, Code, FolderPlus, Pencil, Plus, Trash2, Upload, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { RowMenu } from '../../components/Menu.jsx';
@@ -8,12 +8,12 @@ import { ErrorNote, plural, useToast } from '../../components/ui.jsx';
 import { pressMain } from '../../lib/pressMain.js';
 import { Bar, shortDay, Tag } from '../teams/parts.jsx';
 import { siteLine } from './parts.jsx';
-import { AddProblem, AssignProblem, ProblemSheet, TopicDeadline, TopicName } from './ProblemSheets.jsx';
+import { AddProblem, AssignProblem, MoveProblem, ProblemSheet, TopicDeadline, TopicName } from './ProblemSheets.jsx';
 import { ProblemUpload } from './ProblemUpload.jsx';
 import { Review } from './Review.jsx';
 import { TopicFold } from './TopicFold.jsx';
 
-function ProblemRow({ problem, onOpen, onAssign }) {
+function ProblemRow({ problem, canMove, onOpen, onAssign, onMove }) {
   const when = problem.due ? ` · due ${shortDay(problem.due)}` : problem.datesVary ? ' · dates vary' : '';
   return (
     <div className="tm-line cd-problem" data-tap onClick={pressMain}>
@@ -28,6 +28,11 @@ function ProblemRow({ problem, onOpen, onAssign }) {
         {problem.overdue > 0 && <Tag kind="bad">{problem.overdue} overdue</Tag>}
       </div>
       <button type="button" className="btn btn-soft btn-sm" onClick={() => onAssign(problem)} aria-label={`Assign ${problem.title}`}><UserPlus aria-hidden="true" />Assign</button>
+      <RowMenu label={`More for ${problem.title}`} items={[
+        canMove && { text: 'Move to topic', icon: ArrowRightLeft, onSelect: () => onMove(problem) },
+        problem.assigned > 0 && { text: 'Change deadline', icon: CalendarClock, onSelect: () => onOpen(problem.id) },
+        { text: 'Open', icon: Code, onSelect: () => onOpen(problem.id) },
+      ]} />
     </div>
   );
 }
@@ -49,6 +54,7 @@ export function CodingPage() {
   const [dating, setDating] = useState(null); // the topic whose deadline is being set
   const [assigning, setAssigning] = useState(null); // { problem } or { topic }
   const [open, setOpen] = useState(null);
+  const [moving, setMoving] = useState(null);
   // The one open topic: undefined until chosen (the first), null for all closed, 0 for "No topic".
   const [fold, setFold] = useState(undefined);
   const [error, setError] = useState('');
@@ -71,7 +77,9 @@ export function CodingPage() {
   };
 
   const topics = data?.topics ?? [];
-  const rows = (problems) => problems.map((problem) => <ProblemRow key={problem.id} problem={problem} onOpen={setOpen} onAssign={(p) => setAssigning({ problem: p })} />);
+  const rows = (problems) => problems.map((problem) => (
+    <ProblemRow key={problem.id} problem={problem} canMove={topics.length > 0} onOpen={setOpen} onAssign={(p) => setAssigning({ problem: p })} onMove={setMoving} />
+  ));
   const loose = data?.problems.filter((p) => !p.topicId) ?? [];
   const shownIds = [...topics.map((t) => t.id), ...(loose.length ? [0] : [])];
   const opened = fold === null ? null : shownIds.includes(fold) ? fold : shownIds[0];
@@ -152,6 +160,7 @@ export function CodingPage() {
       )}
       {dating && <TopicDeadline topic={dating} onClose={() => setDating(null)} onDone={(message) => { setDating(null); toast(message); load(); }} />}
       {assigning && <AssignProblem problem={assigning.problem} topic={assigning.topic} onClose={() => setAssigning(null)} onDone={(message) => { setAssigning(null); toast(message); load(); }} />}
+      {moving && <MoveProblem problem={moving} topics={topics} onClose={() => setMoving(null)} onDone={(message, topic) => { setMoving(null); setFold(topic); toast(message); load(); }} />}
       {open && <ProblemSheet problemId={open} topics={topics} onClose={() => setOpen(null)} onChanged={load} />}
     </>
   );
