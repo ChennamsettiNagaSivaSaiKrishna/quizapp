@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import request from 'supertest';
-import { addDays, badgeCounts, dayOf, levelOf, streaks } from '../src/modules/rewards/rules.js';
+import { addDays, badgeCounts, dayOf, levelOf, rankTeams, streaks } from '../src/modules/rewards/rules.js';
 import { addUser, post, setup, signedIn } from './helpers.js';
 
 let app;
@@ -238,5 +238,62 @@ describe('visits', () => {
     await faculty.get('/api/auth/me');
     const [rows] = await db.execute('SELECT user_id, hits FROM activity_days');
     assert.ok(rows.length <= 1 && rows.every((row) => row.user_id === ids.STU006 && row.hits === 1), JSON.stringify(rows));
+  });
+});
+
+test('teams are ranked by average XP, without rounding, and teams with none are left out', () => {
+  const ranked = rankTeams([
+    { name: 'Big', members: 4, total: 400 },
+    { name: 'Small', members: 2, total: 202 },
+    { name: 'Equal', members: 1, total: 100 },
+    { name: 'Close', members: 3, total: 301 },
+    { name: 'None', members: 3, total: 0 },
+  ]);
+  assert.deepEqual(ranked.map((t) => [t.name, t.rank]), [['Small', 1], ['Close', 2], ['Big', 3], ['Equal', 3]]);
+  assert.deepEqual(rankTeams([]), []);
+});
+
+describe('team leaderboard', () => {
+  const teams = async (regId, query = '') => (await agents[regId].get(`/api/leaderboard/teams${query}`)).body;
+  const line = (data) => data.items.map((t) => [t.rank, t.name, t.section, t.members, t.total, t.average, t.mine]);
+
+  before(async () => {
+    const section = async (year, name) => (await db.execute('INSERT INTO sections (year, name) VALUES (?, ?)', [year, name]))[0].insertId;
+    const [a, b, third] = [await section(2, 'A'), await section(2, 'B'), await section(3, 'A')];
+    const team = async (name, sectionId, members) => {
+      const [made] = await db.execute('INSERT INTO teams (name, section_id) VALUES (?, ?)', [name, sectionId]);
+      for (const [regId, xp] of members) {
+        await db.execute('UPDATE users SET section_id = ?, active = 1, deleted_at = NULL WHERE id = ?', [sectionId, ids[regId]]);
+        await db.execute('INSERT INTO team_members (user_id, team_id) VALUES (?, ?)', [ids[regId], made.insertId]);
+        await db.execute('INSERT INTO user_xp (user_id, xp) VALUES (?, ?) ON DUPLICATE KEY UPDATE xp = ?', [ids[regId], xp, xp]);
+      }
+    };
+    await team('Orbit', a, [['STU001', 100], ['STU002', 300]]);
+    await team('Kestrel', a, [['STU003', 250]]);
+    await team('Banyan', b, [['STU004', 900], ['STU005', 100]]);
+    await team('Cedar', third, [['STU006', 999]]);
+  });
+
+  test('a student sees the teams of their section or their year, and no one’s own points', async () => {
+    const section = await teams('STU001');
+    assert.equal(section.scope, 'section');
+    assert.deepEqual(line(section), [[1, 'Kestrel', 'Year 2 · Section A', 1, 250, 250, false], [2, 'Orbit', 'Year 2 · Section A', 2, 400, 200, true]]
+      .map((row) => [row[0], row[1], section.items[0].section, ...row.slice(3)]));
+    const year = await teams('STU001', '?scope=year');
+    assert.deepEqual(year.items.map((t) => [t.rank, t.name, t.average, t.mine]), [[1, 'Banyan', 500, false], [2, 'Kestrel', 250, false], [3, 'Orbit', 200, true]]);
+    assert.doesNotMatch(JSON.stringify(year), /STU0|Test /);
+    assert.deepEqual((await teams('STU006', '?scope=year')).items.map((t) => t.name), ['Cedar']);
+    // A year or section named in the request is ignored.
+    assert.deepEqual((await teams('STU001', '?year=3&section=3&sectionId=3&scope=year')).items.map((t) => t.name), ['Banyan', 'Kestrel', 'Orbit']);
+  });
+
+  test('a switched-off member no longer counts, and only students may ask', async () => {
+    await db.execute('UPDATE users SET active = 0 WHERE id = ?', [ids.STU005]);
+    assert.deepEqual((await teams('STU001', '?scope=year')).items[0], { rank: 1, name: 'Banyan', section: (await teams('STU004')).section, members: 1, total: 900, average: 900, mine: false });
+    assert.equal((await faculty.get('/api/leaderboard/teams')).status, 403);
+    assert.equal((await request(app).get('/api/leaderboard/teams')).status, 401);
+    await db.execute('UPDATE users SET section_id = NULL, year = NULL WHERE id = ?', [ids.STU006]);
+    const nowhere = await teams('STU006');
+    assert.deepEqual([nowhere.scope, nowhere.items], [null, []]);
   });
 });

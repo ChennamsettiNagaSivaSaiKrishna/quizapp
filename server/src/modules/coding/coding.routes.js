@@ -17,6 +17,8 @@ export function codingRoutes(coding, proof) {
   router.get('/shots/:id', (req, res) => sendPicture(req, res, proof));
   router.get('/', async (req, res) => res.json(await coding.list()));
   router.post('/problems', async (req, res) => res.status(201).json(await coding.add(req.user, req.body)));
+  // Two hundred written problems are bigger than an ordinary request; parsed only after the role check.
+  router.post('/problems/upload', express.json({ limit: '2mb' }), async (req, res) => res.json(await coding.upload(req.user, req.body)));
   router.get('/problems/:id', async (req, res) => res.json(await coding.detail(id(req))));
   router.patch('/problems/:id', async (req, res) => res.json(await coding.change(id(req), req.body)));
   router.delete('/problems/:id', async (req, res) => {

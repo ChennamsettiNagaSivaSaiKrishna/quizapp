@@ -48,5 +48,9 @@ export function createSessions(config, model) {
     forget(id) {
       cache.delete(id);
     },
+    /** After a restore every account may have changed. */
+    forgetAll() {
+      cache.clear();
+    },
   };
 }

@@ -111,3 +111,6 @@
   .rw-line { flex-wrap: wrap; row-gap: 8px }
   .rw-line > div { flex-basis: 150px }
 }
+
+/* Team rows have no badges, so the name gets their room. */
+.rw-row.rw-team small { overflow-wrap: anywhere }

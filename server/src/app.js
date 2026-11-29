@@ -20,6 +20,8 @@ import { attemptsService } from './modules/attempts/attempts.service.js';
 import { accountsModel } from './modules/accounts/accounts.model.js';
 import { accountRoutes } from './modules/accounts/accounts.routes.js';
 import { accountsService } from './modules/accounts/accounts.service.js';
+import { backupRoutes } from './modules/backup/backup.routes.js';
+import { backupService } from './modules/backup/backup.service.js';
 import { classesModel } from './modules/classes/classes.model.js';
 import { classesRoutes } from './modules/classes/classes.routes.js';
 import { classesService } from './modules/classes/classes.service.js';
@@ -61,7 +63,7 @@ import { resultsService } from './modules/results/results.service.js';
 const CLIENT_DIST = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
 // Route groups per role. Later milestones add their routers here.
-const FACULTY_AREAS = ['students', 'faculty', 'subjects', 'classes', 'quizzes', 'reports', 'settings', 'proctoring', 'teams', 'coding'];
+const FACULTY_AREAS = ['students', 'faculty', 'subjects', 'classes', 'quizzes', 'reports', 'settings', 'proctoring', 'teams', 'coding', 'backup'];
 const STUDENT_AREAS = ['my-quizzes', 'attempts', 'achievements', 'my-team', 'practice'];
 
 /** `codeforces` is replaced in tests, so they never call the real site. */
@@ -89,7 +91,7 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   api.use(requireAppHeader);
   const smallJson = express.json({ limit: '100kb' });
   // Uploads and long exam papers have their own larger limit, applied after the sign-in and role checks.
-  const ownLimit = /^\/((students|faculty|teams)\/upload|quizzes\/\d+\/questions\/upload|attempts\/\d+\/(state|submit)|practice\/problems\/\d+\/solved)\/?$/;
+  const ownLimit = /^\/((students|faculty|teams)\/upload|coding\/problems\/upload|quizzes\/\d+\/questions\/upload|attempts\/\d+\/(state|submit)|practice\/problems\/\d+\/solved|backup\/check)\/?$/;
   api.use((req, res, next) => (ownLimit.test(req.path) ? next() : smallJson(req, res, next)));
   api.use(cookieParser());
   api.use('/auth', authRoutes({ controller, requireSession }));
@@ -151,9 +153,10 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
     students: accountRoutes({ role: 'student', model: accounts, service: people, erased }),
     faculty: accountRoutes({ role: 'faculty', model: accounts, service: people, erased }),
     subjects: subjectRoutes(db),
+    backup: backupRoutes({ backup: backupService({ config, db, sessions }), sessions }),
     classes: classesRoutes(classesService({ db, model: classesModel(db), sessions })),
   };
-  api.use('/leaderboard', requireSession, requirePasswordSet, perUser, leaderboardRoutes(rewards), notFound);
+  api.use('/leaderboard', requireSession, requirePasswordSet, perUser, leaderboardRoutes(rewards, requireRole), notFound);
   api.use('/workspace', requireSession, requirePasswordSet, perUser, workspaceRoutes(teams, learning), notFound);
   for (const [role, areas] of [['faculty', FACULTY_AREAS], ['student', STUDENT_AREAS]]) {
     for (const area of areas) {

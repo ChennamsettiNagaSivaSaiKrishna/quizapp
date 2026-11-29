@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext.jsx';
 import { HomeRedirect, PublicOnly, RequireAuth, RequireRole } from './auth/guards.jsx';
 import { AppShell } from './layout/AppShell.jsx';
+import { Backup } from './pages/Backup.jsx';
 import { ChangePassword } from './pages/ChangePassword.jsx';
 import { ToastProvider } from './components/ui.jsx';
 import { ClassesPage } from './pages/classes/ClassesPage.jsx';
@@ -61,6 +62,7 @@ export function App() {
                   <Route path="proctoring" element={<ReviewPage />} />
                   <Route path="reports" element={<ReportsPage />} />
                   <Route path="settings" element={<Settings />} />
+                  <Route path="backup" element={<Backup />} />
                   <Route path="profile" element={<Profile />} />
                   <Route path="more" element={<More />} />
                   <Route path="*" element={<Navigate to="/faculty" replace />} />

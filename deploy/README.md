@@ -22,6 +22,8 @@ Keep `.env` private: it holds the database password and the sign-in secret.
 
 ## Backups
 
+Faculty can also download everything from the Backup page in the app, and restore that file there. It needs no server access. It does not hold `.env`, and one file may be up to 2 GB.
+
 `node deploy/backup.mjs` saves the database, proctoring photos, team files and coding screenshots into a new folder in `BACKUP_DIR`, reads the dump back and compares every copied file. Folders older than `BACKUP_KEEP_DAYS` (14) are removed, but the newest three always stay.
 
 - Put `BACKUP_DIR` on another disk, and copy a backup off the server now and then.

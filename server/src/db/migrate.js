@@ -5,7 +5,8 @@ import { loadConfig } from '../config.js';
 
 const here = new URL('./', import.meta.url);
 
-async function migrationList() {
+/** Every migration this version of the app knows, in the order they run. */
+export async function migrationList() {
   const list = [{ name: '001_schema', url: new URL('schema.sql', here) }];
   // Later changes go in db/migrations/002_name.sql and run once, in name order.
   const files = await readdir(new URL('migrations/', here)).catch(() => []);

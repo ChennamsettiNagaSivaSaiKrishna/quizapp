@@ -300,29 +300,61 @@ describe('screenshot proof', () => {
     assert.equal((await agents.STU002.get(`/api/practice/shots/${firstShot}`)).status, 404);
   });
 
-  test('the lead sends back with a reason, then confirms, and 15 XP is given once', async () => {
+  test('a problem faculty assigned goes straight to faculty, with no lead step', async () => {
+    assert.deepEqual((await leadReview('STU001')).items, []);
+    assert.equal((await practice('STU001')).team.toCheck, 0);
+    assert.equal((await faculty.get('/api/coding')).body.toCheck, 1);
+    assert.deepEqual((await review()).items.map((row) => row.userId), [ids.STU002]);
+    assert.equal((await leadDecide('STU001', ids.STU002, true)).status, 409);
+    assert.equal((await leadDecide('STU001', ids.STU002, false, 'x')).status, 409);
+    assert.equal(item(await practice('STU002'), problems.two).stage, 'faculty');
+  });
+
+  test('when the lead assigned it, the lead looks first and only faculty give the XP', async () => {
+    // The same problem, this time given by the lead.
+    await post(faculty, `/api/coding/problems/${problems.two}/unassign`, { studentIds: [ids.STU002] });
+    assert.equal((await post(agents.STU001, '/api/practice/team/assign', { problemId: problems.two, studentIds: [ids.STU002] })).status, 200);
     const xp = await xpOf('STU002');
+
+    assert.equal(item(await practice('STU002'), problems.two).stage, 'lead');
+    assert.equal((await practice('STU001')).team.toCheck, 1);
+    assert.equal((await faculty.get('/api/coding')).body.toCheck, 0, 'not waiting for faculty yet');
+    assert.deepEqual((await review()).items, []);
+    assert.deepEqual((await review('leads')).items.map((row) => row.userId), [ids.STU002]);
     const queue = await leadReview('STU001');
     assert.deepEqual(queue.items.map((row) => [row.userId, row.shots.length, row.team]), [[ids.STU002, 1, 'Orbit']]);
-    assert.equal((await practice('STU001')).team.toCheck, 1);
-    assert.equal((await faculty.get('/api/coding')).body.toCheck, 1);
+    assert.equal((await agents.STU001.get('/api/practice/team/review?view=leads')).status, 400, 'a faculty list');
+
     assert.equal((await leadDecide('STU004', ids.STU002, true)).status, 403, 'another team’s lead');
     assert.equal((await leadDecide('STU001', ids.STU002, false)).status, 400, 'sending back needs a reason');
     assert.equal((await leadDecide('STU001', ids.STU002, true, undefined, '2020-01-01T00:00:00.000Z')).status, 409, 'not what is there now');
     assert.equal((await leadDecide('STU001', ids.STU002, false, 'The result is cut off', queue.items[0].sentAt)).status, 200);
     const back = item(await practice('STU002'), problems.two);
-    assert.deepEqual([back.status, back.reason, await xpOf('STU002')], ['rejected', 'The result is cut off', xp]);
+    assert.deepEqual([back.status, back.stage, back.reason], ['rejected', null, 'The result is cut off']);
     assert.equal((await leadReview('STU001', 'rejected')).items.length, 1);
 
     await send('STU002', problems.two, { pictures: [png('whole')] });
-    assert.equal((await leadDecide('STU001', ids.STU002, true)).status, 200);
+    const sentAt = (await leadReview('STU001')).items[0].sentAt;
+    assert.equal((await leadDecide('STU001', ids.STU002, true, undefined, sentAt)).status, 200);
+    assert.equal(await xpOf('STU002'), xp, 'the lead gives no XP');
+    const passed = item(await practice('STU002'), problems.two);
+    assert.deepEqual([passed.status, passed.stage], ['waiting', 'faculty']);
+    assert.deepEqual([(await leadReview('STU001')).items.length, (await leadReview('STU001', 'faculty')).items.length], [0, 1]);
+    assert.equal((await practice('STU001')).team.toCheck, 0);
+    assert.equal((await leadDecide('STU001', ids.STU002, true)).status, 409, 'already passed on');
+    assert.equal((await leadDecide('STU001', ids.STU002, false, 'x')).status, 409, 'no longer with the lead');
+    assert.equal((await faculty.get('/api/coding')).body.toCheck, 1);
+    const [waiting] = (await review()).items;
+    assert.deepEqual([waiting.userId, waiting.checkedBy], [ids.STU002, 'Test STU001']);
+    assert.ok(waiting.checkedAt);
+
+    assert.equal((await decide(problems.two, ids.STU002, { ok: true })).status, 204);
     const done = item(await practice('STU002'), problems.two);
     assert.deepEqual([done.status, done.earned, await xpOf('STU002')], ['solved', 15, xp + 15]);
     assert.equal((await send('STU002', problems.two, { pictures: [png('later')] })).status, 409);
-    assert.equal((await leadDecide('STU001', ids.STU002, false, 'x')).status, 409, 'already decided');
     assert.equal(stored(), 1, 'a refused send leaves no file');
     const [row] = (await review('confirmed')).items;
-    assert.deepEqual([row.userId, row.decidedBy, row.decidedByLead], [ids.STU002, 'Test STU001', true]);
+    assert.deepEqual([row.userId, row.decidedBy, row.decidedByLead, row.checkedBy], [ids.STU002, 'Test FAC001', false, 'Test STU001']);
   });
 
   test('faculty undo takes the XP back, and then only faculty decide that one', async () => {
@@ -330,13 +362,33 @@ describe('screenshot proof', () => {
     assert.equal((await post(agents.STU001, `/api/coding/problems/${problems.two}/solves/${ids.STU002}/undo`)).status, 403);
     assert.equal((await undo(problems.two, ids.STU002)).status, 204);
     assert.deepEqual([item(await practice('STU002'), problems.two).status, await xpOf('STU002')], ['waiting', xp - 15]);
-    assert.equal((await leadReview('STU001')).items[0].held, true);
+    assert.deepEqual((await leadReview('STU001')).items, []);
+    assert.equal((await review()).items.length, 1);
     assert.equal((await leadDecide('STU001', ids.STU002, true)).status, 409);
     assert.equal((await undo(problems.two, ids.STU002)).status, 409);
     assert.equal((await decide(problems.two, ids.STU002, { ok: true })).status, 204);
     assert.equal(await xpOf('STU002'), xp);
     // An automatic Codeforces solve is not a person's decision to undo.
     assert.equal((await undo(problems.words, ids.STU002)).status, 409);
+  });
+
+  test('new pictures go back to the lead, faculty need not wait, and a team without a lead goes to faculty', async () => {
+    await undo(problems.two, ids.STU002);
+    await decide(problems.two, ids.STU002, { ok: false, reason: 'Again' });
+    await send('STU002', problems.two, { pictures: [png('again')] });
+    assert.equal(item(await practice('STU002'), problems.two).stage, 'lead', 'the earlier pass does not carry over');
+
+    await db.execute('UPDATE teams SET lead_id = NULL WHERE id = ?', [orbit]);
+    assert.equal(item(await practice('STU002'), problems.two).stage, 'faculty');
+    assert.deepEqual([(await review()).items.length, (await review('leads')).items.length], [1, 0]);
+    await db.execute('UPDATE teams SET lead_id = ? WHERE id = ?', [ids.STU001, orbit]);
+
+    // Still with the lead, and faculty confirm it anyway.
+    const xp = await xpOf('STU002');
+    assert.equal((await decide(problems.two, ids.STU002, { ok: true })).status, 204);
+    assert.equal(await xpOf('STU002'), xp + 15);
+    assert.equal((await leadDecide('STU001', ids.STU002, true)).status, 409);
+    assert.equal(stored(), 1);
   });
 
   test('a very same file from two students is flagged, and a lead is not told outside names', async () => {
@@ -377,6 +429,41 @@ describe('screenshot proof', () => {
     assert.deepEqual([row.shots, row.deleted], [[], true]);
     assert.ok(row.same.includes('Test STU001'));
     assert.equal((await practice('STU004')).items.find((r) => r.id === problems.two).status, 'solved', 'the result stays');
+  });
+
+  test('problems from a file are checked first, then added in the file’s order', async () => {
+    const upload = (rows, dryRun, agent = faculty) => post(agent, '/api/coding/problems/upload', { rows, dryRun });
+    const rows = [
+      { row: 2, url: 'https://leetcode.com/problems/valid-parentheses/', title: '' },
+      { row: 3, url: '', title: 'Sum of digits', description: 'Read a number.\r\nPrint the sum of its digits.' },
+      { row: 4, url: 'codeforces.com/problemset/problem/158/A', title: 'Next round' },
+      { row: 5, url: 'leetcode.com/problems/two-sum', title: 'Already there' },
+      { row: 6, url: 'https://www.leetcode.com/problems/valid-parentheses', title: 'Twice in the file' },
+      { row: 7, url: '', title: 'No text', description: '' },
+      { row: 8, url: 'javascript:alert(1)', title: 'Bad' },
+      { row: 9, url: '', title: 'sum of DIGITS', description: 'x' },
+    ];
+    assert.equal((await upload(rows, true, agents.STU001)).status, 403);
+    assert.equal((await upload([], true)).status, 400);
+    assert.equal((await upload(Array.from({ length: 201 }, (_, i) => ({ row: i + 2, title: `P${i}`, description: 'x' })), true)).status, 400);
+    const before = (await faculty.get('/api/coding')).body.problems.length;
+
+    const checked = (await upload(rows, true)).body;
+    assert.deepEqual(checked.ready.map((r) => [r.row, r.title, r.site, r.auto]),
+      [[2, 'Valid parentheses', 'LeetCode', false], [3, 'Sum of digits', 'Written problem', false], [4, 'Next round', 'Codeforces', true]]);
+    assert.deepEqual(checked.skipped.map((r) => r.row), [5, 6, 7, 8, 9]);
+    assert.match(checked.skipped[0].reason, /already in your list/);
+    assert.match(checked.skipped[1].reason, /same problem as row 2/);
+    assert.equal((await faculty.get('/api/coding')).body.problems.length, before, 'a check adds nothing');
+
+    const added = await upload(rows, false);
+    assert.equal(added.body.created, 3, added.text);
+    const list = (await faculty.get('/api/coding')).body.problems;
+    assert.deepEqual(list.slice(0, 3).map((p) => p.title), ['Valid parentheses', 'Sum of digits', 'Next round']);
+    assert.equal(list[1].description, 'Read a number.\nPrint the sum of its digits.');
+    assert.equal(list[0].assigned, 0);
+    assert.equal((await upload(rows, false)).body.created, 0, 'the same file again adds nothing');
+    for (const problem of list.slice(0, 3)) await remove(faculty, `/api/coding/problems/${problem.id}`);
   });
 
   test('a written problem has a description and no link', async () => {

@@ -1,5 +1,6 @@
 // SQL for coding problems, assignments, solves, XP awards and Codeforces names.
 import { marks } from '../../lib/sql.js';
+import { WITH_LEAD } from './stage.js';
 
 const PROBLEM = 'p.id, p.platform, p.problem_key AS problemKey, p.title, p.url, p.description, p.created_at AS createdAt';
 const LIVE_STUDENT = "u.role = 'student' AND u.deleted_at IS NULL AND u.active = 1";
@@ -24,8 +25,8 @@ export function codingModel(db) {
       return Number(row.n);
     },
 
-    async insertProblem({ platform, key, title, url, description }, userId, now) {
-      const [result] = await db.execute(
+    async insertProblem({ platform, key, title, url, description }, userId, now, connection = db) {
+      const [result] = await connection.execute(
         'INSERT INTO coding_problems (platform, problem_key, title, url, description, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [platform, key, title, url, description, userId, now],
       );
@@ -127,7 +128,7 @@ export function codingModel(db) {
     /** One student's problems, the nearest due first. */
     async mine(userId) {
       const [rows] = await db.execute(
-        `SELECT ${PROBLEM}, ${DUE}, b.name AS fromName, b.role AS fromRole, a.assigned_by AS assignedBy, ${SOLVE},
+        `SELECT ${PROBLEM}, ${DUE}, b.name AS fromName, b.role AS fromRole, a.assigned_by AS assignedBy, ${SOLVE}, ${WITH_LEAD} AS withLead,
                 (SELECT w.xp FROM coding_awards w WHERE w.user_id = a.user_id AND w.problem_key = p.problem_key) AS earned
            FROM coding_assignments a JOIN coding_problems p ON p.id = a.problem_id
            LEFT JOIN users b ON b.id = a.assigned_by

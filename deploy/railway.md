@@ -39,4 +39,6 @@ Browsers allow the camera only over HTTPS (or on localhost). The Railway domain 
 
 ## Uploaded files and backups
 
+Without a volume, uploaded files are lost at every redeploy. The Backup page in the app downloads the database and files as one zip and restores it; download one before a redeploy.
+
 Team files and coding screenshots are in `FILE_DIR`, and need a volume just as photos do. `node deploy/backup.mjs` (see README.md) needs `mysqldump` on the app service and somewhere off the service to keep the result; neither has been set up or tried on Railway.

@@ -1,4 +1,4 @@
-import { Award, CircleUser, ClipboardList, Code, Ellipsis, GraduationCap, House, LayoutDashboard, ListChecks, Settings, ShieldCheck, Trophy, Users, UsersRound } from 'lucide-react';
+import { Archive, Award, CircleUser, ClipboardList, Code, Ellipsis, GraduationCap, House, LayoutDashboard, ListChecks, Settings, ShieldCheck, Trophy, Users, UsersRound } from 'lucide-react';
 
 // `phone` is the label in the bottom bar (max five); items without one live under More.
 export const NAV = {
@@ -14,6 +14,7 @@ export const NAV = {
       { to: '/faculty/proctoring', label: 'Proctoring review', icon: ShieldCheck },
       { to: '/faculty/reports', label: 'Reports', icon: ClipboardList },
       { to: '/faculty/settings', label: 'Settings', icon: Settings },
+      { to: '/faculty/backup', label: 'Backup', icon: Archive },
       { to: '/faculty/profile', label: 'My profile', icon: CircleUser },
     ],
     phone: [
@@ -21,7 +22,7 @@ export const NAV = {
       { to: '/faculty/quizzes', label: 'Quizzes', icon: ListChecks },
       { to: '/faculty/students', label: 'Students', icon: Users },
       { to: '/faculty/leaderboard', label: 'Leaderboard', icon: Trophy },
-      { to: '/faculty/more', label: 'More', icon: Ellipsis, also: ['/faculty/classes', '/faculty/teams', '/faculty/coding', '/faculty/proctoring','/faculty/reports', '/faculty/settings', '/faculty/profile'] },
+      { to: '/faculty/more', label: 'More', icon: Ellipsis, also: ['/faculty/classes', '/faculty/teams', '/faculty/coding', '/faculty/proctoring','/faculty/reports', '/faculty/settings', '/faculty/backup', '/faculty/profile'] },
     ],
   },
   student: {

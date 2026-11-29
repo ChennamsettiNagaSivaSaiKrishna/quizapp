@@ -13,10 +13,11 @@ export function achievementRoutes(rewards) {
   return router;
 }
 
-export function leaderboardRoutes(rewards) {
+export function leaderboardRoutes(rewards, requireRole) {
   const router = Router();
   router.get('/', async (req, res) =>
     res.json(req.user.role === 'faculty' ? await rewards.standings(req.query) : await rewards.leaderboard(req.user, req.query)));
+  router.get('/teams', requireRole('student'), async (req, res) => res.json(await rewards.teamBoard(req.user, req.query)));
   return router;
 }
 

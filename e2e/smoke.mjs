@@ -1921,6 +1921,11 @@ await check('a lead assigns from the faculty list to their team', async () => {
   assert.equal(await lead.getByRole('button', { name: 'Take Watermelon back from Mohan Member' }).count(), 0, 'what faculty gave stays');
   await done(lead);
 });
+// "Even or odd", which faculty gave the whole team, counts as the lead's for Mohan, so the lead looks first.
+await db.query(
+  "UPDATE coding_assignments SET assigned_by = ?, via = 'lead' WHERE user_id = ? AND problem_id = (SELECT id FROM coding_problems WHERE title = 'Even or odd')",
+  [lataId, mohanId],
+);
 
 let solver;
 const mineRow = (title) => solver.locator('.cd-mine', { hasText: title });
@@ -1965,7 +1970,7 @@ await check('a written problem is read as plain text, and screenshots are sent',
   await sheet(solver).getByLabel('Note (optional)').fill('Used the % operator');
   await shot(solver, 'coding-upload');
   await sheet(solver).getByRole('button', { name: 'Send for check' }).click();
-  await mineRow('Even or odd').getByText('Waiting for a check').waitFor();
+  await mineRow('Even or odd').getByText('With your team lead').waitFor();
 
   const [rows] = await db.query('SELECT mime, bytes, source_hash AS source FROM coding_shots WHERE user_id = ? ORDER BY position', [mohanId]);
   assert.deepEqual(rows.map((row) => row.mime), ['image/png', 'image/jpeg'], 'the small one as it is, the big one shrunk');
@@ -1979,7 +1984,7 @@ await check('a written problem is read as plain text, and screenshots are sent',
   await sheet(solver).getByRole('button', { name: 'Close' }).click();
 });
 
-await check('the lead looks at the screenshots, sends back, then confirms for 15 XP', async () => {
+await check('the lead looks first and passes it on; only faculty give the 15 XP', async () => {
   const before = await xpOf(mohanId);
   const lead = await asStudent('22CS090');
   await lead.goto(`${origin}/student/coding`);
@@ -2006,16 +2011,32 @@ await check('the lead looks at the screenshots, sends back, then confirms for 15
   await sheet(solver).locator('input[type=file]').setInputFiles(small);
   await sheet(solver).locator('.cd-thumbs li').waitFor();
   await sheet(solver).getByRole('button', { name: 'Send for check' }).click();
-  await mineRow('Even or odd').getByText('Waiting for a check').waitFor();
+  await mineRow('Even or odd').getByText('With your team lead').waitFor();
 
   await lead.reload();
   await tabOf(lead, 'Screenshots · 1').click();
-  await lead.getByRole('button', { name: 'Confirm Even or odd for Mohan Member' }).click();
+  assert.equal(await lead.getByRole('button', { name: /^Confirm .+ for / }).count(), 0, 'a lead cannot give XP');
+  await shot(lead, 'coding-lead-check');
+  await lead.getByRole('button', { name: 'Send Even or odd for Mohan Member to faculty' }).click();
   await lead.getByText('Nothing to check.').waitFor();
-  await lead.getByRole('button', { name: /^Confirmed/ }).click();
-  await lead.locator('.cd-card').getByText(/Confirmed by Lata Lead \(lead\)/).waitFor();
-  assert.equal(await lead.getByRole('button', { name: /^Undo/ }).count(), 0, 'only faculty undo');
+  await lead.getByRole('button', { name: /^With faculty/ }).click();
+  await lead.locator('.cd-card').getByText(/Checked by Lata Lead \(team lead\)/).waitFor();
   await done(lead);
+  assert.equal(await xpOf(mohanId), before, 'no XP yet');
+  await solver.reload();
+  await mineRow('Even or odd').getByText('With your faculty').waitFor();
+
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/coding`);
+  await tabOf(page, 'Screenshots · 1').click();
+  await page.locator('.cd-card').getByText(/Checked by Lata Lead \(team lead\)/).waitFor();
+  await overflow(page);
+  await shot(page, 'coding-faculty-checked');
+  await page.getByRole('button', { name: 'Confirm Even or odd for Mohan Member' }).click();
+  await page.getByText('Nothing to check.').waitFor();
+  await page.getByRole('button', { name: /^Confirmed/ }).click();
+  await page.locator('.cd-card').getByText(/Confirmed by Coding Check/).waitFor();
+  await done(page);
   assert.equal(await xpOf(mohanId), before + 15);
   await solver.reload();
   await mineRow('Even or odd').getByText('+15 XP').waitFor();
@@ -2030,7 +2051,7 @@ await check('faculty see a copied file, confirm, and undo with the XP taken back
   await sheet(lead).locator('input[type=file]').setInputFiles(small);
   await sheet(lead).locator('.cd-thumbs li').waitFor();
   await sheet(lead).getByRole('button', { name: 'Send for check' }).click();
-  await lead.locator('.cd-mine', { hasText: 'Even or odd' }).getByText('Waiting for a check').waitFor();
+  await lead.locator('.cd-mine', { hasText: 'Even or odd' }).getByText('With your faculty').waitFor();
   await done(lead);
 
   const before = await xpOf(lataId);
@@ -2064,7 +2085,7 @@ await check('faculty see a copied file, confirm, and undo with the XP taken back
 
 // Long words, to stress the layouts. Mohan's solve goes back to waiting so a card with a picture shows.
 await db.query("UPDATE coding_problems SET title = ?, description = ? WHERE title = 'Even or odd'", ['Verylongproblemname'.repeat(6), 'w'.repeat(300)]);
-await db.query('UPDATE coding_solves SET status = ?, proof_url = ?, note = ? WHERE user_id = ?', ['waiting', 'https://example.com/' + 'p'.repeat(200), 'n'.repeat(200), mohanId]);
+await db.query('UPDATE coding_solves SET status = ?, proof_url = ?, note = ?, lead_checked_by = NULL, lead_checked_at = NULL WHERE user_id = ?', ['waiting', 'https://example.com/' + 'p'.repeat(200), 'n'.repeat(200), mohanId]);
 // Lata's own was sent back, so she can read the long problem and upload again.
 await db.query("UPDATE coding_solves SET status = 'rejected', reason = ?, decided_at = UTC_TIMESTAMP() WHERE user_id = ?", ['r'.repeat(200), lataId]);
 for (const width of [320, 375, 768, 1280]) {
@@ -2107,6 +2128,7 @@ for (const width of [320, 375, 768, 1280]) {
       await overflow(staff);
       await shot(staff, `coding-faculty-${mode}`);
       await staff.getByRole('tab', { name: /^Screenshots/ }).click();
+      await staff.getByRole('button', { name: /^With team leads/ }).click();
       await staff.locator('.cd-card').first().waitFor();
       await overflow(staff);
       await shot(staff, `coding-review-${mode}`);
@@ -2336,6 +2358,121 @@ await check('next semester, then finishing the last year', async () => {
   await sheet(page).getByRole('button', { name: /^Move \d+ students?$/ }).click();
   await until('year 3 to be empty', async () => (await db.query("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND year = 3 AND active = 1 AND deleted_at IS NULL"))[0][0].n === 0);
   await overflow(page);
+  await done(page);
+});
+
+/* ---------- Problem files, team rankings and backup ---------- */
+await check('faculty upload problems from a file, checked before anything is added', async () => {
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/coding`);
+  await page.getByRole('button', { name: 'Upload problems' }).click();
+  const [[before]] = await db.query('SELECT COUNT(*) AS n FROM coding_problems');
+  const csv = ['Link,Title,Description', 'https://leetcode.com/problems/valid-anagram/,,', ',Largest of three,"Read three numbers.\nPrint the largest."', 'leetcode.com/problems/two-sum,,'].join('\n');
+  await sheet(page).locator('#problem-file').setInputFiles({ name: 'problems.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await sheet(page).locator('.count.ok b', { hasText: '2' }).waitFor();
+  await sheet(page).getByText('That problem is already in your list').waitFor();
+  await inside(sheet(page).locator('.sheet-body'), 'problem upload');
+  await shot(page, 'coding-file');
+  assert.equal((await db.query('SELECT COUNT(*) AS n FROM coding_problems'))[0][0].n, before.n, 'nothing added by checking');
+  await sheet(page).getByRole('button', { name: 'Add 2 problems' }).click();
+  await sheet(page).getByText('Added 2 problems').waitFor();
+  await sheet(page).getByRole('button', { name: 'Finish' }).click();
+  await page.getByRole('button', { name: 'Valid anagram', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Largest of three', exact: true }).waitFor();
+  await overflow(page);
+  await done(page);
+});
+
+await check('students see the top teams of their section and year', async () => {
+  const section = async (name) => (await db.query('INSERT INTO sections (year, name) VALUES (2, ?)', [name]))[0].insertId;
+  const [a, b] = [await section('R'), await section('S')];
+  const team = async (name, sectionId, regIds, xp) => {
+    const [made] = await db.query('INSERT INTO teams (name, section_id) VALUES (?, ?)', [name, sectionId]);
+    for (const [i, regId] of regIds.entries()) {
+      await add(regId, 'student', `Ranked ${regId}`, 0);
+      const id = await userId(regId);
+      await db.query('UPDATE users SET section_id = ? WHERE id = ?', [sectionId, id]);
+      await db.query('INSERT INTO team_members (user_id, team_id) VALUES (?, ?)', [id, made.insertId]);
+      await db.query('INSERT INTO user_xp (user_id, xp) VALUES (?, ?)', [id, xp[i]]);
+    }
+  };
+  await team('Falcons', a, ['TMB001', 'TMB002'], [100, 200]);
+  await team('A very long team name that has to wrap on a phone', a, ['TMB003'], [400]);
+  await team('Herons', b, ['TMB004'], [900]);
+  for (const width of [320, 1280]) {
+    const student = await asStudent('TMB001', width);
+    await student.goto(`${origin}/student/leaderboard`);
+    await student.getByRole('tab', { name: 'Teams' }).click();
+    const rows = student.locator('.rw-team');
+    await rows.nth(1).waitFor();
+    assert.match(await rows.nth(0).innerText(), /A very long team name[\s\S]*400 XP each/);
+    assert.match(await rows.nth(1).innerText(), /Falcons \(your team\)[\s\S]*2 members · 300 XP in all[\s\S]*150 XP each/);
+    await student.getByText('top team: A very long team name').waitFor();
+    await overflow(student);
+    await shot(student, `team-board-section-${width}`);
+    await student.getByRole('tab', { name: 'My year' }).click();
+    await rows.nth(2).waitFor();
+    assert.match(await rows.nth(0).innerText(), /Herons[\s\S]*Section S[\s\S]*900 XP each/);
+    assert.equal(await student.getByText('Ranked TMB004').count(), 0, 'no student is named');
+    await overflow(student);
+    await shot(student, `team-board-year-${width}`);
+    await student.getByRole('tab', { name: 'Students' }).click();
+    await student.locator('.rw-row.me').waitFor();
+    await done(student);
+  }
+});
+
+// Last, as it replaces everything and signs everyone out.
+await check('faculty download a backup, lose data, and get all of it back from the file', async () => {
+  const counts = async () => {
+    const out = {};
+    for (const table of ['users', 'teams', 'tests', 'questions', 'test_attempts', 'coding_problems', 'coding_solves', 'coding_shots', 'user_xp', 'team_tasks']) {
+      out[table] = Number((await db.query(`SELECT COUNT(*) AS n FROM ${table}`))[0][0].n);
+    }
+    return out;
+  };
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/more`);
+  await page.getByRole('link', { name: 'Backup' }).click();
+  await page.getByRole('heading', { name: 'Download everything' }).waitFor();
+  await overflow(page);
+  await shot(page, 'backup-download');
+  const before = await counts();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()]);
+  assert.match(download.suggestedFilename(), /^quiz-backup-[\d-]+\.zip$/);
+  const file = join(fileDir, '..', `e2e-${Date.now()}.zip`);
+  await download.saveAs(file);
+
+  await db.query('DELETE FROM teams');
+  await db.query('DELETE FROM tests');
+  await db.query('DELETE FROM coding_problems');
+
+  await page.getByRole('tab', { name: 'Upload' }).click();
+  await page.locator('#backup-file').setInputFiles({ name: 'notes.zip', mimeType: 'application/zip', buffer: Buffer.from('not a backup') });
+  await page.getByText(/This is not a usable backup/).waitFor();
+  await page.locator('#backup-file').setInputFiles(file);
+  await page.getByText('every part checked and complete').waitFor();
+  await overflow(page);
+  await shot(page, 'backup-check');
+  const go = page.getByRole('button', { name: 'Save a copy, then restore' });
+  assert.equal(await go.isDisabled(), true);
+  await page.getByLabel('Type RESTORE to continue').fill('restore');
+  const [copy] = await Promise.all([page.waitForEvent('download'), go.click()]);
+  assert.match(copy.suggestedFilename(), /^quiz-backup-before-restore-[\d-]+\.zip$/);
+  await page.getByRole('heading', { name: 'Restored', exact: true }).waitFor();
+  assert.equal(await page.locator('.bk-table td.no').count(), 0);
+  await overflow(page);
+  await shot(page, 'backup-done');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await overflow(page);
+  assert.deepEqual(await counts(), before);
+  rmSync(file, { force: true });
+  await page.getByRole('button', { name: 'Sign in again' }).click();
+  await page.waitForURL('**/sign-in');
+  await page.fill('#regId', 'EMP104');
+  await page.fill('#password', 'River7stone');
+  await page.click('button[type=submit]');
+  await page.waitForURL(/\/faculty$/);
   await done(page);
 });
 

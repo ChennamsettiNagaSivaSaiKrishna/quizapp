@@ -129,6 +129,22 @@ export function rewardsModel(db) {
       return { rows: rows.map((row) => ({ ...row, place: Number(row.place), anonymous: Boolean(Number(row.anonymous)) })), total: Number(count.n) };
     },
 
+    /** The teams of a section, or of a year's sections, with their members' XP added up. */
+    async teams(viewerId, { year = null, sectionId = null }) {
+      const [rows] = await db.execute(
+        `SELECT t.id, t.name, c.year, c.name AS section, COUNT(*) AS members, COALESCE(SUM(x.xp), 0) AS total,
+                MAX(CASE WHEN m.user_id = ? THEN 1 ELSE 0 END) AS mine
+           FROM teams t JOIN sections c ON c.id = t.section_id
+           JOIN team_members m ON m.team_id = t.id
+           JOIN users u ON u.id = m.user_id AND u.role = 'student' AND u.active = 1 AND u.deleted_at IS NULL
+           LEFT JOIN user_xp x ON x.user_id = u.id
+          WHERE ${sectionId ? 't.section_id = ?' : 'c.year = ?'}
+          GROUP BY t.id, t.name, c.year, c.name`,
+        [viewerId, sectionId ?? year],
+      );
+      return rows.map((row) => ({ ...row, members: Number(row.members), total: Number(row.total), mine: Boolean(Number(row.mine)) }));
+    },
+
     /** One student's own facts for their row. */
     async person(userId) {
       const [[row]] = await db.execute(

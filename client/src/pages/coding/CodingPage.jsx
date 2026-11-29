@@ -1,5 +1,5 @@
 // Faculty: the problem list, who has each problem, and the screenshots students send.
-import { Code, Plus, UserPlus } from 'lucide-react';
+import { Code, Plus, Upload, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { EmptyState, PageHeader } from '../../components/Page.jsx';
@@ -7,6 +7,7 @@ import { ErrorNote, plural, useToast } from '../../components/ui.jsx';
 import { Bar } from '../teams/parts.jsx';
 import { siteLine } from './parts.jsx';
 import { AddProblem, AssignProblem, ProblemSheet } from './ProblemSheets.jsx';
+import { ProblemUpload } from './ProblemUpload.jsx';
 import { Review } from './Review.jsx';
 
 export function CodingPage() {
@@ -14,6 +15,7 @@ export function CodingPage() {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState('problems');
   const [adding, setAdding] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [assigning, setAssigning] = useState(null);
   const [open, setOpen] = useState(null);
   const [error, setError] = useState('');
@@ -28,7 +30,12 @@ export function CodingPage() {
       <PageHeader
         eyebrow={data ? `${plural(data.problems.length, 'problem')} · ${plural(data.toCheck, 'screenshot')} waiting` : 'Faculty'}
         title="Coding"
-        action={<button type="button" className="btn btn-primary btn-sm clay" onClick={() => setAdding(true)}><Plus aria-hidden="true" />Add problem</button>}
+        action={(
+          <div className="tm-actions">
+            <button type="button" className="btn btn-soft btn-sm" onClick={() => setUploading(true)}><Upload aria-hidden="true" />Upload problems</button>
+            <button type="button" className="btn btn-primary btn-sm clay" onClick={() => setAdding(true)}><Plus aria-hidden="true" />Add problem</button>
+          </div>
+        )}
       />
       <ErrorNote>{error}</ErrorNote>
       {!data && !error && <div className="splash" role="status"><span className="spinner" aria-hidden="true" /><span className="sr-only">Loading</span></div>}
@@ -62,6 +69,7 @@ export function CodingPage() {
         </section>
       )}
       {adding && <AddProblem onClose={() => setAdding(false)} onAdded={(problem) => { setAdding(false); toast(`Added ${problem.title}`); load(); }} />}
+      {uploading && <ProblemUpload onClose={() => setUploading(false)} onAdded={load} />}
       {assigning && <AssignProblem problem={assigning} onClose={() => setAssigning(null)} onDone={(message) => { setAssigning(null); toast(message); load(); }} />}
       {open && <ProblemSheet problemId={open} onClose={() => setOpen(null)} onChanged={load} />}
     </>

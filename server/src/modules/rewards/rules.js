@@ -8,6 +8,21 @@ export function levelOf(xp) {
   return { level, from: levelStart(level), next: levelStart(level + 1) };
 }
 
+/**
+ * Ranks teams by average XP for each member, so size does not decide. Teams with no XP are left out and
+ * equal averages share a place. Averages are compared without rounding.
+ */
+export function rankTeams(teams) {
+  // Above zero when b has the higher average.
+  const gap = (a, b) => b.total * a.members - a.total * b.members;
+  const sorted = teams.filter((team) => team.total > 0).sort((a, b) => gap(a, b) || a.name.localeCompare(b.name));
+  let rank = 0;
+  return sorted.map((team, i) => {
+    if (!i || gap(sorted[i - 1], team) !== 0) rank = i + 1;
+    return { ...team, rank };
+  });
+}
+
 /* ---------- Days and streaks ---------- */
 const DAY_MS = 86_400_000;
 const formatters = new Map();

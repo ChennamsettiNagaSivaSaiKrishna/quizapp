@@ -1,16 +1,17 @@
-// Screenshot proof: a student sends pictures of a solve, the faculty or their team lead look at them,
-// and confirming one gives the XP. The server decides who may see and decide each one.
+// Screenshot proof: a student sends pictures of a solve and the faculty confirm it, which gives the XP.
+// For a problem a team lead assigned, the lead looks first and passes it on or sends it back.
+// The server decides who may see and decide each one.
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpError } from '../../lib/httpError.js';
 import { withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { webAddress } from '../teams/learning.rules.js';
+import { FACULTY_VIEWS, LEAD_VIEWS } from './proof.model.js';
 import { CODING_XP, platformName, readPictures, SHOT_DAYS, STUDENT_SHOT_BYTES } from './rules.js';
 
 const notFound = (what) => new HttpError(404, 'not_found', `${what} not found`);
 const forbidden = (message) => new HttpError(403, 'forbidden', message);
 const conflict = (message) => new HttpError(409, 'conflict', message);
-const VIEWS = ['waiting', 'confirmed', 'rejected'];
 const LIST_MAX = 60;
 const HOUR = 3_600_000;
 // Whole seconds: the database would otherwise round, and a time read back must match exactly.
@@ -28,9 +29,10 @@ export function proofService({ db, model, coding, store }) {
 
   /** One review list. `team` limits it to a lead's members, leaving the lead's own out. */
   async function list(view, team = null, leadId = null) {
-    if (!VIEWS.includes(view)) throw v.bad('Choose which list');
+    const views = team ? LEAD_VIEWS : FACULTY_VIEWS;
+    if (!Object.hasOwn(views, view)) throw v.bad('Choose which list');
     const userIds = team ? team.memberIds.filter((id) => id !== leadId) : null;
-    const [rows, counts] = await Promise.all([model.review({ view, userIds, limit: LIST_MAX }), model.counts({ userIds })]);
+    const [rows, counts] = await Promise.all([model.review({ view: views[view], userIds, limit: LIST_MAX }), model.counts({ views, userIds })]);
 
     const shots = await model.shotsOf([...new Set(rows.map((row) => row.userId))]);
     const hashesOf = (shot) => [shot.fileHash, shot.sourceHash].filter(Boolean);
@@ -69,8 +71,9 @@ export function proofService({ db, model, coding, store }) {
           decidedAt: row.decidedAt,
           decidedBy: row.decidedBy,
           decidedByLead: row.decidedByRole === 'student',
-          // A lead cannot decide one that faculty have taken back.
-          held: Boolean(row.facultyOnly),
+          // The team lead who looked and passed it on.
+          checkedBy: row.checkedBy,
+          checkedAt: row.checkedAt,
           shots: own.filter((shot) => shot.storedName).map((shot) => shot.id),
           deleted: own.length > 0 && own.every((shot) => !shot.storedName),
           same: same(row, own),
@@ -79,7 +82,7 @@ export function proofService({ db, model, coding, store }) {
     };
   }
 
-  /** Confirms (giving the XP) or sends back with a reason. */
+  /** Faculty confirm (giving the XP) or send back. A lead passes on (no XP) or sends back. */
   async function decide(by, problemId, userId, body, { lead = false } = {}) {
     const ok = v.bool(body?.ok, 'Confirm');
     const reason = ok ? null : v.text(body?.reason, 'Reason', { max: 300 });
@@ -89,9 +92,10 @@ export function proofService({ db, model, coding, store }) {
     if (!problem) throw notFound('Problem');
     if (!(await coding.isAssigned(problemId, userId))) throw notFound('Problem');
     await withTransaction(db, async (connection) => {
-      const done = await model.decide(connection, { problemId, userId, ok, reason, by, now: wholeNow(), sentAt, lead });
-      if (!done) throw conflict('That is no longer waiting to be checked. Reload to see it as it is now.');
-      if (ok) await coding.award(connection, userId, problem.problemKey, CODING_XP, new Date());
+      const what = { problemId, userId, ok, reason, by, now: wholeNow(), sentAt, lead };
+      const done = lead && ok ? await model.pass(connection, what) : await model.decide(connection, what);
+      if (!done) throw conflict('That is no longer waiting for you. Reload to see it as it is now.');
+      if (ok && !lead) await coding.award(connection, userId, problem.problemKey, CODING_XP, new Date());
     });
   }
 
@@ -192,11 +196,11 @@ export function proofService({ db, model, coding, store }) {
       });
     },
 
-    waitingTotal: async () => (await model.counts()).waiting,
+    waitingTotal: async () => (await model.counts({ views: FACULTY_VIEWS })).waiting,
 
     /** How many wait in a lead's team, for the number on the tab. */
     async waitingFor(team, leadId) {
-      return (await model.counts({ userIds: team.memberIds.filter((id) => id !== leadId) })).waiting;
+      return (await model.counts({ views: LEAD_VIEWS, userIds: team.memberIds.filter((id) => id !== leadId) })).waiting;
     },
 
     /** One student's own pictures, by problem. */

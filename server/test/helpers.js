@@ -13,14 +13,14 @@ const BASE_URL = process.env.TEST_DATABASE_URL || 'mysql://root@127.0.0.1:3399';
 export const SECRET = 'test-only-secret-0123456789-abcdefghij';
 
 /** A fresh, empty database for one test file. Only ever drops names ending in _test. */
-export async function setup(name, env = {}) {
+export async function setup(name, env = {}, server = BASE_URL) {
   if (!name.endsWith('_test')) throw new Error('test database names must end in _test');
-  const admin = await mysql.createConnection(BASE_URL);
+  const admin = await mysql.createConnection(server);
   await admin.query(`DROP DATABASE IF EXISTS \`${name}\``);
   await admin.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4`);
   await admin.end();
 
-  const url = new URL(BASE_URL);
+  const url = new URL(server);
   url.pathname = `/${name}`;
   const photoDir = mkdtempSync(join(tmpdir(), 'quiz-photos-'));
   const fileDir = mkdtempSync(join(tmpdir(), 'quiz-files-'));

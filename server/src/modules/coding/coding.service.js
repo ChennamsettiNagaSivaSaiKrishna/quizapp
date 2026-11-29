@@ -15,6 +15,9 @@ const notFound = (what) => new HttpError(404, 'not_found', `${what} not found`);
 const forbidden = (message) => new HttpError(403, 'forbidden', message);
 const conflict = (message) => new HttpError(409, 'conflict', message);
 const CHECK_EVERY_MS = 60_000;
+export const UPLOAD_MAX = 200;
+// A written problem has no link to tell copies apart by, so its title does.
+const titleKey = (title) => title.trim().toLowerCase();
 const VERIFY_EVERY_MS = 10_000;
 
 const shape = (problem) => ({
@@ -129,6 +132,8 @@ export function codingService({ db, model, codeforces, proof }) {
         from: row.assignedBy === user.id ? 'you' : row.fromName ?? 'your faculty',
         fromLead: row.fromRole === 'student',
         status: row.status ?? 'open',
+        // Who a waiting one is with: 'lead' or 'faculty'.
+        stage: row.status === 'waiting' ? (Number(row.withLead) ? 'lead' : 'faculty') : null,
         earned: Number(row.earned ?? 0),
         proofUrl: row.proofUrl,
         note: row.note,
@@ -140,6 +145,20 @@ export function codingService({ db, model, codeforces, proof }) {
       team,
     };
   }
+
+  /** One new problem as it will be stored, from a link or written by the faculty. */
+  function readProblem(body) {
+    const linked = typeof body?.url === 'string' && body.url.trim() !== '';
+    const link = linked ? readProblemLink(body.url) : { platform: 'own', key: `own:${randomBytes(12).toString('hex')}`, url: null };
+    const title = v.text(body?.title, 'Title', { max: 160, required: !linked }) ?? link.title;
+    const description = readDescription(body?.description, { required: !linked });
+    return { ...link, title, description };
+  }
+
+  // Whole seconds, as Codeforces gives them. The database would otherwise round up,
+  // and a solve in that same second would look as if it came before.
+  const wholeSecond = () => new Date(Math.floor(Date.now() / 1000) * 1000);
+  const full = () => `The list can hold at most ${MAX_PROBLEMS} problems`;
 
   /** The lead's team, with every id given being a member of it. */
   async function leading(user, studentIds) {
@@ -181,19 +200,60 @@ export function codingService({ db, model, codeforces, proof }) {
 
     /** From a link, or written by the faculty: a title and the problem itself. */
     async add(user, body) {
-      const linked = typeof body?.url === 'string' && body.url.trim() !== '';
-      const link = linked ? readProblemLink(body.url) : { platform: 'own', key: `own:${randomBytes(12).toString('hex')}`, url: null };
-      const title = v.text(body?.title, 'Title', { max: 160, required: !linked }) ?? link.title;
-      const description = readDescription(body?.description, { required: !linked });
-      if ((await model.countProblems()) >= MAX_PROBLEMS) throw conflict(`The list can hold at most ${MAX_PROBLEMS} problems`);
+      const problem = readProblem(body);
+      if ((await model.countProblems()) >= MAX_PROBLEMS) throw conflict(full());
       try {
-        // Whole seconds, as Codeforces gives them. The database would otherwise round up,
-        // and a solve in that same second would look as if it came before.
-        const id = await model.insertProblem({ ...link, title, description }, user.id, new Date(Math.floor(Date.now() / 1000) * 1000));
+        const id = await model.insertProblem(problem, user.id, wholeSecond());
         return shape(await model.problem(id));
       } catch (error) {
         throw isDuplicate(error) ? conflict('That problem is already in your list') : error;
       }
+    },
+
+    /**
+     * Many problems from a file: `rows` of { row, url, title, description }. Rows that cannot be added are
+     * listed with the reason; `dryRun` adds nothing and only says what would happen.
+     */
+    async upload(user, body) {
+      const rows = body?.rows;
+      if (!Array.isArray(rows) || !rows.length) throw v.bad('The file has no problems');
+      if (rows.length > UPLOAD_MAX) throw v.bad(`Upload at most ${UPLOAD_MAX} problems at a time`);
+      const held = await model.problems();
+      const keys = new Set(held.map((problem) => problem.problemKey));
+      const written = new Set(held.filter((problem) => problem.platform === 'own').map((problem) => titleKey(problem.title)));
+      const inFile = new Map(); // key or title -> the row that had it first
+      const ready = [];
+      const skipped = [];
+      for (const given of rows) {
+        const row = v.id(given?.row, 'Row');
+        try {
+          const problem = readProblem(given);
+          const own = problem.platform === 'own';
+          const mark = own ? `title:${titleKey(problem.title)}` : problem.key;
+          if (own ? written.has(titleKey(problem.title)) : keys.has(problem.key)) throw conflict('That problem is already in your list');
+          if (inFile.has(mark)) throw conflict(`The same problem as row ${inFile.get(mark)}`);
+          if (held.length + ready.length >= MAX_PROBLEMS) throw conflict(full());
+          inFile.set(mark, row);
+          ready.push({ row, problem });
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+          skipped.push({ row, reason: error.message });
+        }
+      }
+      const view = ready.map(({ row, problem }) => ({
+        row, title: problem.title, url: problem.url, site: platformName(problem), auto: problem.platform === 'codeforces',
+      }));
+      if (body.dryRun === true) return { created: 0, ready: view, skipped };
+      try {
+        await withTransaction(db, async (connection) => {
+          const now = wholeSecond();
+          // The list shows the newest first, so the last row goes in first and the file's order is kept.
+          for (const { problem } of [...ready].reverse()) await model.insertProblem(problem, user.id, now, connection);
+        });
+      } catch (error) {
+        throw isDuplicate(error) ? conflict('Your list changed while adding. Choose the file again.') : error;
+      }
+      return { created: ready.length, ready: view, skipped };
     },
 
     /** Changes the title, and the description when one is given. A written problem cannot lose its text. */

@@ -1,14 +1,27 @@
 // SQL for screenshot proof: what a student sent, who looked at it, and the pictures' rows.
 import { marks } from '../../lib/sql.js';
+import { WITH_LEAD } from './stage.js';
 
 const LIVE_STUDENT = "u.role = 'student' AND u.deleted_at IS NULL AND u.active = 1";
 const SHOT = 'h.id, h.problem_id AS problemId, h.user_id AS userId, h.stored_name AS storedName, h.mime';
 const ASSIGNED = 'EXISTS (SELECT 1 FROM coding_assignments a WHERE a.problem_id = s.problem_id AND a.user_id = s.user_id)';
 // What each review list holds, and its order. A waiting solve needs the problem still assigned.
-const VIEWS = {
-  waiting: { where: `s.status = 'waiting' AND ${ASSIGNED}`, order: 's.sent_at, s.problem_id, s.user_id' },
+const WAITING = `s.status = 'waiting' AND ${ASSIGNED}`;
+const OLDEST = 's.sent_at, s.problem_id, s.user_id';
+const DECIDED = {
   confirmed: { where: "s.status = 'solved' AND s.decided_at IS NOT NULL", order: 's.decided_at DESC, s.problem_id, s.user_id' },
   rejected: { where: "s.status = 'rejected'", order: 's.decided_at DESC, s.problem_id, s.user_id' },
+};
+/** The lists faculty see and the lists a team lead sees. `waiting` is always "waiting for you". */
+export const FACULTY_VIEWS = {
+  waiting: { where: `${WAITING} AND NOT ${WITH_LEAD}`, order: OLDEST },
+  leads: { where: `${WAITING} AND ${WITH_LEAD}`, order: OLDEST },
+  ...DECIDED,
+};
+export const LEAD_VIEWS = {
+  waiting: { where: `${WAITING} AND ${WITH_LEAD}`, order: OLDEST },
+  faculty: { where: `${WAITING} AND s.lead_checked_at IS NOT NULL`, order: OLDEST },
+  ...DECIDED,
 };
 
 /** Limits a query to some students; an empty list means none. */
@@ -31,7 +44,7 @@ export function proofModel(db) {
       await connection.execute(
         `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at) VALUES (?, ?, 'waiting', ?, ?, ?)
          ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = ?, note = ?, sent_at = ?, reason = NULL, solved_at = NULL,
-                                 decided_by = NULL, decided_at = NULL, faculty_only = 0`,
+                                 decided_by = NULL, decided_at = NULL, faculty_only = 0, lead_checked_by = NULL, lead_checked_at = NULL`,
         [problemId, userId, url, note, now, url, note, now],
       );
     },
@@ -88,29 +101,31 @@ export function proofModel(db) {
       return rows;
     },
 
+    /** `view` is one of the entries above. */
     async review({ view, userIds = null, limit }) {
       const params = [];
       const scope = only(userIds, params);
       const [rows] = await db.execute(
         `SELECT s.problem_id AS problemId, s.user_id AS userId, s.status, s.proof_url AS proofUrl, s.note, s.reason,
                 s.sent_at AS sentAt, s.decided_at AS decidedAt, s.faculty_only AS facultyOnly,
-                d.name AS decidedBy, d.role AS decidedByRole, u.name, u.reg_id AS regId, t.name AS team,
-                p.title, p.platform, p.url
+                d.name AS decidedBy, d.role AS decidedByRole, c.name AS checkedBy, s.lead_checked_at AS checkedAt,
+                u.name, u.reg_id AS regId, t.name AS team, p.title, p.platform, p.url
            FROM coding_solves s JOIN users u ON u.id = s.user_id JOIN coding_problems p ON p.id = s.problem_id
            LEFT JOIN users d ON d.id = s.decided_by
+           LEFT JOIN users c ON c.id = s.lead_checked_by
            LEFT JOIN team_members m ON m.user_id = s.user_id
            LEFT JOIN teams t ON t.id = m.team_id
-          WHERE ${LIVE_STUDENT} AND ${VIEWS[view].where}${scope}
-          ORDER BY ${VIEWS[view].order}
+          WHERE ${LIVE_STUDENT} AND ${view.where}${scope}
+          ORDER BY ${view.order}
           LIMIT ?`,
         [...params, String(limit)],
       );
       return rows;
     },
 
-    async counts({ userIds = null } = {}) {
+    async counts({ views, userIds = null }) {
       const result = {};
-      for (const [view, { where }] of Object.entries(VIEWS)) {
+      for (const [view, { where }] of Object.entries(views)) {
         const params = [];
         const scope = only(userIds, params);
         const [[row]] = await db.execute(
@@ -131,13 +146,26 @@ export function proofModel(db) {
       const params = [ok ? 'solved' : 'rejected', reason, ok ? now : null, by, now, problemId, userId];
       let extra = '';
       if (sentAt) {
-        extra += ' AND sent_at = ?';
+        extra += ' AND s.sent_at = ?';
         params.push(sentAt);
       }
-      if (lead) extra += ' AND faculty_only = 0';
+      // A lead may only decide what is waiting for a lead.
+      if (lead) extra += ` AND ${WITH_LEAD}`;
       const [result] = await connection.execute(
-        `UPDATE coding_solves SET status = ?, reason = ?, solved_at = ?, decided_by = ?, decided_at = ?
-          WHERE problem_id = ? AND user_id = ? AND status = 'waiting'${extra}`,
+        `UPDATE coding_solves s SET s.status = ?, s.reason = ?, s.solved_at = ?, s.decided_by = ?, s.decided_at = ?
+          WHERE s.problem_id = ? AND s.user_id = ? AND s.status = 'waiting'${extra}`,
+        params,
+      );
+      return result.affectedRows > 0;
+    },
+
+    /** A lead has looked and it is right: it goes on to the faculty, still waiting and with no XP. */
+    async pass(connection, { problemId, userId, by, now, sentAt }) {
+      const params = [by, now, problemId, userId];
+      if (sentAt) params.push(sentAt);
+      const [result] = await connection.execute(
+        `UPDATE coding_solves s SET s.lead_checked_by = ?, s.lead_checked_at = ?
+          WHERE s.problem_id = ? AND s.user_id = ?${sentAt ? ' AND s.sent_at = ?' : ''} AND ${WITH_LEAD}`,
         params,
       );
       return result.affectedRows > 0;

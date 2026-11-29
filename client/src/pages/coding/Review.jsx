@@ -1,5 +1,5 @@
-// The Screenshots tab, for faculty (everyone) and team leads (their own team). What each may do is
-// decided by the server; this only shows it.
+// The Screenshots tab, for faculty (everyone) and team leads (their own team). Faculty confirm and
+// give the XP; a lead only looks first at problems a lead assigned. The server decides who may do what.
 import { Check, ChevronLeft, ChevronRight, ImageOff, Send, TriangleAlert, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { API, api } from '../../api/client.js';
@@ -8,17 +8,25 @@ import { ErrorNote, Field, useToast } from '../../components/ui.jsx';
 import { when } from '../quizzes/format.js';
 import { Tag } from '../teams/parts.jsx';
 
-const VIEWS = [['waiting', 'Waiting'], ['confirmed', 'Confirmed'], ['rejected', 'Sent back']];
-const EMPTY = { waiting: 'Nothing to check.', confirmed: 'Nothing confirmed yet.', rejected: 'Nothing sent back.' };
+const FACULTY_VIEWS = [['waiting', 'Waiting for you'], ['leads', 'With team leads'], ['confirmed', 'Confirmed'], ['rejected', 'Sent back']];
+const LEAD_VIEWS = [['waiting', 'Waiting for you'], ['faculty', 'With faculty'], ['confirmed', 'Confirmed'], ['rejected', 'Sent back']];
+const EMPTY = {
+  waiting: 'Nothing to check.', leads: 'Nothing is waiting with a team lead.', faculty: 'Nothing is waiting with your faculty.',
+  confirmed: 'Nothing confirmed yet.', rejected: 'Nothing sent back.',
+};
 const keyOf = (row) => `${row.problemId}-${row.userId}`;
 
-function Decide({ row, xp, held, busy, onConfirm, onBack }) {
-  if (held) return <p className="ex-note">Your faculty took this back and will decide it.</p>;
+function Decide({ row, xp, faculty, busy, onConfirm, onBack }) {
   return (
-    <div className="tm-actions">
-      <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`Confirm ${row.title} for ${row.name}`}><Check aria-hidden="true" />Confirm +{xp} XP</button>
-      <button type="button" className="btn btn-soft btn-sm" onClick={onBack} disabled={busy} aria-label={`Send back ${row.title} for ${row.name}`}><Undo2 aria-hidden="true" />Send back</button>
-    </div>
+    <>
+      <div className="tm-actions">
+        {faculty
+          ? <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`Confirm ${row.title} for ${row.name}`}><Check aria-hidden="true" />Confirm +{xp} XP</button>
+          : <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`Send ${row.title} for ${row.name} to faculty`}><Check aria-hidden="true" />Send to faculty</button>}
+        <button type="button" className="btn btn-soft btn-sm" onClick={onBack} disabled={busy} aria-label={`Send back ${row.title} for ${row.name}`}><Undo2 aria-hidden="true" />Send back</button>
+      </div>
+      {!faculty && <p className="ex-note">Your faculty confirms it and gives the XP.</p>}
+    </>
   );
 }
 
@@ -110,7 +118,7 @@ export function Review({ faculty = false, onChanged }) {
     try {
       if (faculty) await api(`/coding/problems/${row.problemId}/solves/${row.userId}`, { method: 'POST', body });
       else await api('/practice/team/decide', { method: 'POST', body: { ...body, problemId: row.problemId, userId: row.userId } });
-      toast(ok ? `Confirmed: +${data.xpEach} XP for ${row.name}` : 'Sent back');
+      toast(!ok ? 'Sent back' : faculty ? `Confirmed: +${data.xpEach} XP for ${row.name}` : 'Sent to your faculty');
       setViewing(null);
       setReturning(null);
       again();
@@ -142,14 +150,16 @@ export function Review({ faculty = false, onChanged }) {
   };
 
   const shown = data?.view === view ? data : null;
+  // Who may decide from this list: faculty any waiting one, a lead those waiting for them.
+  const open = view === 'waiting' || (faculty && view === 'leads');
   const decisions = (row) => (
-    <Decide row={row} xp={data.xpEach} held={!faculty && row.held} busy={busy} onConfirm={() => confirm(row)} onBack={() => { setViewing(null); setReturning(row); }} />
+    <Decide row={row} xp={data.xpEach} faculty={faculty} busy={busy} onConfirm={() => confirm(row)} onBack={() => { setViewing(null); setReturning(row); }} />
   );
 
   return (
     <>
       <div className="chips-row" role="group" aria-label="Which screenshots">
-        {VIEWS.map(([id, label]) => (
+        {(faculty ? FACULTY_VIEWS : LEAD_VIEWS).map(([id, label]) => (
           <button key={id} type="button" className="fchip" aria-pressed={view === id} onClick={() => { setError(''); setView(id); }}>
             {label}{data && <b>{data.counts[id]}</b>}
           </button>
@@ -173,8 +183,8 @@ export function Review({ faculty = false, onChanged }) {
               <div className="cd-who-sent">
                 <strong>{row.name} · {row.regId}</strong>
                 <small>{row.title} · {row.written ? 'your faculty’s problem' : row.platform}{row.team ? ` · ${row.team}` : ''}</small>
-                {view === 'waiting' && row.sentAt && <small>Sent {when(row.sentAt)}</small>}
-                {view !== 'waiting' && (
+                {view !== 'confirmed' && view !== 'rejected' && row.sentAt && <small>Sent {when(row.sentAt)}</small>}
+                {(view === 'confirmed' || view === 'rejected') && (
                   <small>
                     {view === 'confirmed' ? 'Confirmed' : 'Sent back'}
                     {row.decidedBy ? ` by ${row.decidedBy}${row.decidedByLead ? ' (lead)' : ''}` : ''}
@@ -183,10 +193,11 @@ export function Review({ faculty = false, onChanged }) {
                 )}
               </div>
               {row.note && <p className="cd-note">{row.note}</p>}
+              {row.checkedBy && view !== 'rejected' && <p className="cd-checked"><Check aria-hidden="true" />Checked by {row.checkedBy} (team lead){row.checkedAt ? `, ${when(row.checkedAt)}` : ''}</p>}
               {view === 'rejected' && row.reason && <p className="cd-note">Reason: {row.reason}</p>}
               {row.proofUrl && <a className="cd-proof" href={row.proofUrl} target="_blank" rel="noopener noreferrer">{row.proofUrl.replace(/^https?:\/\//, '')}</a>}
               {row.same.length > 0 && <div className="tm-flags"><Tag kind="bad" icon={TriangleAlert}>Same file as {row.same.join(', ')}</Tag></div>}
-              {view === 'waiting' && decisions(row)}
+              {open && decisions(row)}
               {view === 'confirmed' && faculty && (
                 <button type="button" className="btn btn-soft btn-sm self-start" onClick={() => undo(row)} aria-label={`Undo ${row.title} for ${row.name}`}><Undo2 aria-hidden="true" />Undo, take back XP</button>
               )}
@@ -195,7 +206,7 @@ export function Review({ faculty = false, onChanged }) {
         </ul>
       )}
       {shown && shown.counts[view] > shown.items.length && <p className="ex-note">Showing {shown.items.length} of {shown.counts[view]}.</p>}
-      {viewing && <Viewer row={viewing} base={pictures} onClose={() => setViewing(null)}>{view === 'waiting' && decisions(viewing)}</Viewer>}
+      {viewing && <Viewer row={viewing} base={pictures} onClose={() => setViewing(null)}>{open && decisions(viewing)}</Viewer>}
       {returning && <SendBack row={returning} onClose={() => setReturning(null)} onSend={(reason) => decide(returning, false, reason)} />}
     </>
   );

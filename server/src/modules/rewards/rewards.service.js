@@ -4,7 +4,7 @@ import { fromJson, paging, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { statusOf } from '../attempts/clock.js';
 import { sectionLabel } from '../classes/placement.js';
-import { addDays, badgeCounts, BADGES, dayOf, levelOf, MAX_SHOWN, streaks, tierFor, TIERS, TOPPER_TAKERS } from './rules.js';
+import { addDays, badgeCounts, BADGES, dayOf, levelOf, MAX_SHOWN, rankTeams, streaks, tierFor, TIERS, TOPPER_TAKERS } from './rules.js';
 
 export const PAGE_SIZE = 20;
 const EXPORT_MAX = 5000;
@@ -123,6 +123,25 @@ export function rewardsService({ config, db, model, exams, attempts }) {
       if (wanted.some((id) => !earned.has(id))) throw v.bad('You can only show badges you have earned');
       await withTransaction(db, (connection) => model.setShown(connection, user.id, wanted));
       return { shown: wanted };
+    },
+
+    /**
+     * Teams of the student's own section or year, best average XP for each member first.
+     * Only team names, sizes and totals are sent, never who earned what.
+     */
+    async teamBoard(user, query) {
+      const me = await model.person(user.id);
+      const scope = query?.scope !== 'year' && me.sectionId ? 'section' : me.year ? 'year' : null;
+      const teams = scope ? await model.teams(user.id, scope === 'section' ? { sectionId: me.sectionId } : { year: me.year }) : [];
+      return {
+        scope,
+        year: me.year,
+        section: me.sectionId ? sectionLabel(me.sectionYear, me.section) : null,
+        items: rankTeams(teams).map((team) => ({
+          rank: team.rank, name: team.name, section: sectionLabel(team.year, team.section),
+          members: team.members, total: team.total, average: Math.round(team.total / team.members), mine: team.mine,
+        })),
+      };
     },
 
     /**

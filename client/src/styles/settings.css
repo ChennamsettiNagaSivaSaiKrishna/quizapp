@@ -24,3 +24,14 @@
   .st-bar .btn { padding: 0 10px; font-size: 12px; white-space: nowrap }
   .st-bar .btn svg { display: none }
 }
+
+/* Backup: one panel with a small table of counts. */
+.panel.bk { max-width: 720px; gap: 12px }
+.bk-table { border-collapse: collapse; width: 100%; font-size: 14px }
+.bk-table th, .bk-table td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 500 }
+.bk-table th:first-child { text-align: left }
+.bk-table thead th { font-size: 12px; font-weight: 700; color: var(--mute) }
+.bk-table td.ok { color: color-mix(in srgb, var(--good), var(--ink) 30%); font-weight: 700 }
+.bk-table td.no { color: var(--bad); font-weight: 700 }
+.bk-file { display: flex; flex-direction: column; margin: 0 }
+.bk-name { overflow-wrap: anywhere }

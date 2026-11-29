@@ -29,7 +29,7 @@ function Problem({ item, onShow }) {
         {item.status === 'rejected' && item.reason && <small className="tm-blocked">Sent back: {item.reason}</small>}
       </div>
       <div className="tm-flags">
-        {item.status !== 'open' && <StatusTag status={item.status} />}
+        {item.status !== 'open' && <StatusTag status={item.status} stage={item.stage} />}
         {item.status === 'open' && <Tag icon={Star}>{item.xp} XP when {item.auto ? 'solved' : 'confirmed'}</Tag>}
         {item.status === 'solved' && item.earned > 0 && <Tag kind="info" icon={Star}>+{item.earned} XP</Tag>}
         {item.status === 'solved' && item.auto && !item.earned && <Tag>Solved before it was added, no XP</Tag>}
@@ -140,7 +140,7 @@ export function Practice() {
       {view === 'shots' && (
         <>
           <Review onChanged={load} />
-          <p className="ex-note">Your own screenshots are checked by your faculty.</p>
+          <p className="ex-note">You check problems a lead assigned, then your faculty confirm them. Problems your faculty assigned, and your own screenshots, go straight to faculty.</p>
         </>
       )}
       {connecting && data && <Connect handle={data.handle} onClose={() => setConnecting(false)} onSaved={setData} />}

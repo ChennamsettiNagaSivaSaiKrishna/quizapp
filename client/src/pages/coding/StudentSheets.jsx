@@ -92,7 +92,7 @@ export function UploadSheet({ item, onClose, onSaved }) {
         )}
         <Field label="Link (optional)"><input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" maxLength={500} placeholder="Your submission, if the site has one" /></Field>
         <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Field>
-        <p className="ex-note">Your team lead or faculty looks at these. You get {item.xp} XP when one of them confirms.</p>
+        <p className="ex-note">{item.fromLead && item.from !== 'you' ? 'Your team lead looks first, then your faculty. ' : 'Your faculty looks at these. '}You get {item.xp} XP when faculty confirm.</p>
         <ErrorNote>{error}</ErrorNote>
         <SheetActions onCancel={onClose} busy={busy}>
           <button type="submit" className="btn btn-primary clay" disabled={busy || reading}><Send aria-hidden="true" />{busy ? 'Sending…' : 'Send for check'}</button>
@@ -105,7 +105,7 @@ export function UploadSheet({ item, onClose, onSaved }) {
 export function SentSheet({ item, onClose, onReplace }) {
   return (
     <Sheet title={item.title} onClose={onClose}>
-      <p className="ex-note"><Check aria-hidden="true" className="cd-inline" /> Sent. Waiting for your team lead or faculty.</p>
+      <p className="ex-note"><Check aria-hidden="true" className="cd-inline" /> Sent. Waiting for your {item.stage === 'lead' ? 'team lead' : 'faculty'}.</p>
       {item.shots.map((id, at) => (
         <a key={id} href={`${API}/practice/shots/${id}`} target="_blank" rel="noopener noreferrer">
           <img className="cd-big" src={`${API}/practice/shots/${id}`} alt={`Your screenshot ${at + 1}`} />
