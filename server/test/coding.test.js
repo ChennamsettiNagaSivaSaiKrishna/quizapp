@@ -658,6 +658,38 @@ describe('screenshot proof', () => {
     await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
   });
 
+  test('the review lists can be searched and narrowed, and carry the problem itself', async () => {
+    const topic = (await post(faculty, '/api/coding/topics', { name: 'Filter topic' })).body;
+    const made = (await post(faculty, '/api/coding/problems', { title: 'Filter Alpha', description: 'Print 1', topicId: topic.id })).body;
+    await assign(made.id, { to: 'students', studentIds: [ids.STU002, ids.STU003] });
+    for (const regId of ['STU002', 'STU003']) assert.equal((await send(regId, made.id, { pictures: [png('filter copy')] })).status, 200);
+    const list = async (query) => {
+      const res = await faculty.get(`/api/coding/review?view=waiting&${query}`);
+      assert.equal(res.status, 200, query);
+      return res.body;
+    };
+    const mine = (body) => body.items.filter((r) => r.problemId === made.id).map((r) => r.regId).sort();
+
+    const found = await list('q=filter%20alp');
+    assert.deepEqual([mine(found), found.counts.waiting], [['STU002', 'STU003'], 2], 'by problem title, counted when narrowed');
+    assert.deepEqual(mine(await list('q=stu003')), ['STU003'], 'by reg ID');
+    assert.deepEqual(mine(await list('q=%25')), [], 'a % is only a %');
+    assert.deepEqual(mine(await list(`topic=${topic.id}`)), ['STU002', 'STU003']);
+    assert.deepEqual(mine(await list('topic=0')), [], 'no topic');
+    assert.deepEqual(mine(await list(`team=${orbit}`)), ['STU002'], 'only Orbit');
+    assert.deepEqual(mine(await list('same=1&days=1')), ['STU002', 'STU003'], 'both sent the very same file today');
+    const row = found.items.find((r) => r.problemId === made.id);
+    assert.deepEqual([row.description, row.topic, row.topicId], ['Print 1', 'Filter topic', topic.id]);
+    assert.ok(found.topics.some((t) => t.id === topic.id) && found.teams.some((t) => t.id === orbit));
+    for (const bad of ['days=5', 'topic=x', 'team=-1']) assert.equal((await faculty.get(`/api/coding/review?view=waiting&${bad}`)).status, 400, bad);
+    const lead = await agents.STU001.get('/api/practice/team/review?view=waiting&q=filter');
+    assert.deepEqual([lead.status, lead.body.teams], [200, []], 'a lead is not shown every team');
+
+    await remove(faculty, `/api/coding/problems/${made.id}`);
+    await remove(faculty, `/api/coding/topics/${topic.id}`);
+    await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
+  });
+
   test('several teams can be given a problem or a topic at once, with one deadline', async () => {
     const made = (await post(faculty, '/api/coding/problems', { title: 'For two teams', description: 'Do it' })).body;
     const [[kestrel]] = await db.query("SELECT id FROM teams WHERE name = 'Kestrel'");

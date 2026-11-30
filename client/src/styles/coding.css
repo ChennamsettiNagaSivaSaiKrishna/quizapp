@@ -93,3 +93,28 @@
 /* Late work: ticking cards for a new deadline. */
 .cd-extend { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px }
 .cd-tick { font-size: 13px }
+
+/* Review: search, narrowing and groups. */
+.cd-filters { display: grid; gap: 10px; margin-bottom: 12px }
+.cd-filters .field { margin: 0 }
+.cd-filters summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink2); width: fit-content }
+.cd-filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 8px }
+.cd-filter-row .field { flex: 1 1 140px; min-width: 0 }
+.cd-filter-row .check { font-size: 14px; min-height: 40px }
+.cd-label { font-size: 13px; color: var(--mute); align-self: center; flex: none }
+.cd-groups { display: grid; gap: 12px }
+
+/* Review: one student's screenshots beside the problem, the problem below on a phone. */
+.cd-view { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start }
+.cd-view-pic, .cd-problem-text { overflow-wrap: anywhere }
+.cd-view-pic { display: grid; gap: 10px; min-width: 0 }
+.cd-zoom { overflow: auto; max-height: 70vh; border-radius: 12px }
+.cd-zoom.on .cd-big { width: 220%; max-width: none }
+.cd-problem-text { display: grid; gap: 6px; margin: 0; min-width: 0 }
+.cd-problem-text small { color: var(--mute); font-size: 12px }
+.cd-problem-text p, .cd-desc { margin: 0; white-space: pre-wrap; font-size: 14px; max-height: 50vh; overflow: auto; overflow-wrap: anywhere }
+.cd-problem-text .cd-proof { display: inline-flex; gap: 6px; align-items: center; width: fit-content }
+.cd-problem-text .cd-proof svg { width: 14px; height: 14px }
+.cd-steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 12px }
+.cd-keys kbd { font: 12px ui-monospace, monospace; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px }
+@media (hover: none) { .cd-keys { display: none } }

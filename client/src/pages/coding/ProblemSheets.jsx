@@ -350,6 +350,7 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
               <p className="ex-note">Moves as soon as you choose. Students keep it and see it under the new topic.</p>
             </>
           )}
+          {data.problem.description && <p className="cd-desc">{data.problem.description}</p>}
           <details className="cd-edit">
             <summary>Edit the problem</summary>
             <form className="form" onSubmit={change} noValidate>
@@ -361,7 +362,7 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
               <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? ''))}>Save changes</button>
             </form>
           </details>
-          <ProblemStatus students={data.students} busy={busy} onDeadline={deadline} onTakeBack={(id) => unassign({ studentIds: [id] })} />
+          <ProblemStatus title={data.problem.title} students={data.students} busy={busy} onDeadline={deadline} onTakeBack={(id) => unassign({ studentIds: [id] })} />
           <div className="tm-actions">
             {data.students.length > 0 && (
               <button type="button" className="btn btn-soft btn-sm" disabled={busy} onClick={() => window.confirm('Take this problem back from everyone?') && unassign({ all: true })}>Take back from everyone</button>

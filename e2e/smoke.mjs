@@ -1993,8 +1993,9 @@ await check('the lead looks first and passes it on; only faculty give the 15 XP'
   await card.getByText('Mohan Member', { exact: false }).waitFor();
   assert.ok((await loaded(card.locator('.cd-pic img'))) > 0, 'the lead can see it');
   await card.getByRole('button', { name: /Look at Mohan Member/ }).click();
-  await sheet(lead).getByText('1 of 2 · Note: Used the % operator').waitFor();
-  await sheet(lead).getByRole('button', { name: 'Next' }).click();
+  await sheet(lead).getByText('Note: Used the % operator').waitFor();
+  await sheet(lead).getByText('1 of 2', { exact: true }).waitFor();
+  await sheet(lead).getByRole('button', { name: 'Next screenshot' }).click();
   assert.ok((await loaded(sheet(lead).locator('.cd-big'))) > 0);
   await inside(sheet(lead).locator('.sheet-body'), 'screenshot viewer');
   await shot(lead, 'coding-viewer');
@@ -2745,6 +2746,62 @@ await check('faculty extend late work, one or many, and move a problem to anothe
   ))[0][0]?.name === 'Alpha topic');
   await sheet(page).getByRole('button', { name: 'Close' }).click();
   await overflow(page);
+  await done(page);
+});
+
+await check('faculty search, group and step through screenshots beside the problem', async () => {
+  // The two solves left waiting above get a picture each (a copy of one already stored, told apart by hash).
+  const [[problem]] = await db.query("SELECT id FROM coding_problems WHERE title = 'Alpha topic problem'");
+  const [[pic]] = await db.query('SELECT stored_name AS name, mime, bytes FROM coding_shots WHERE stored_name IS NOT NULL LIMIT 1');
+  const [tmb1, tmb2] = [await userId('TMB001'), await userId('TMB002')];
+  for (const [i, id] of [tmb1, tmb2].entries()) {
+    await db.query('INSERT INTO coding_shots (problem_id, user_id, position, stored_name, mime, bytes, file_hash) VALUES (?, ?, 0, ?, ?, ?, ?)', [problem.id, id, pic.name, pic.mime, pic.bytes, String(i + 7).repeat(64)]);
+  }
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/coding`);
+  await page.getByRole('tab', { name: /^Screenshots/ }).click();
+  await page.getByLabel('Search').fill('tmb002');
+  await until('one card', async () => (await page.locator('.cd-card').count()) === 1 && (await page.locator('.cd-card').innerText()).includes('TMB002'));
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByRole('group', { name: 'Group by' }).getByRole('button', { name: 'Problem', exact: true }).click();
+  const fold = page.getByRole('button', { name: 'Alpha topic problem', exact: true });
+  if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+  const group = page.locator('.cd-topic', { has: fold });
+  await group.getByText(/2 students/).waitFor();
+  await overflow(page);
+  await shot(page, 'review-groups');
+
+  // Who has the problem, as a file.
+  await group.getByRole('button', { name: 'Problem and who has not sent' }).click();
+  await sheet(page).getByRole('button', { name: /^Not sent yet/ }).waitFor();
+  const [file] = await Promise.all([page.waitForEvent('download'), sheet(page).getByRole('button', { name: 'Download all as CSV' }).click()]);
+  assert.equal(file.suggestedFilename(), 'Alpha topic problem.csv');
+  const csv = readFileSync(await file.path(), 'utf8');
+  assert.ok(csv.includes('"TMB001"') && csv.includes('"Waiting"'), csv);
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+
+  // The viewer: the problem beside the picture, the next student, and keys.
+  await group.getByRole('button', { name: 'Look at Ranked TMB001’s screenshots for Alpha topic problem' }).click();
+  await sheet(page).locator('.cd-problem-text').getByText('Alpha topic problem').waitFor();
+  await overflow(page);
+  await shot(page, 'review-viewer');
+  const forward = await sheet(page).getByRole('button', { name: 'Next student' }).isEnabled();
+  await page.keyboard.press(forward ? 'ArrowRight' : 'ArrowLeft');
+  await sheet(page).getByRole('heading', { name: /Ranked TMB002/ }).waitFor();
+  await page.keyboard.press('b');
+  await sheet(page).getByRole('button', { name: 'The code is cut off' }).click();
+  assert.equal(await sheet(page).getByLabel('What is wrong').inputValue(), 'The code is cut off');
+  await sheet(page).getByRole('button', { name: 'Send back', exact: true }).click();
+  await sheet(page).getByRole('heading', { name: /·/ }).waitFor(); // back in the viewer, on the next one
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+
+  // The rest of the group at once.
+  page.once('dialog', (dialog) => dialog.accept());
+  await group.getByRole('button', { name: /^Confirm all/ }).click();
+  await until('both decided', async () => {
+    const [rows] = await db.query('SELECT user_id AS id, status, reason FROM coding_solves WHERE problem_id = ? AND user_id IN (?, ?) ORDER BY user_id', [problem.id, tmb1, tmb2]);
+    return JSON.stringify(rows.map((r) => [r.status, r.reason])) === JSON.stringify(tmb1 < tmb2 ? [['solved', null], ['rejected', 'The code is cut off']] : [['rejected', 'The code is cut off'], ['solved', null]]);
+  });
   await done(page);
 });
 

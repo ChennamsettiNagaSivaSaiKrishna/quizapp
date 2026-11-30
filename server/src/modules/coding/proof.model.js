@@ -40,6 +40,40 @@ function only(userIds, params, column = 's.user_id') {
   return userIds.length ? ` AND ${column} IN (${marks(userIds)})` : ' AND 1 = 0';
 }
 
+// Someone else has sent the very same file (or the file it was shrunk from), for any problem.
+const SAME_FILE = `EXISTS (SELECT 1 FROM coding_shots h JOIN coding_shots o ON o.user_id <> h.user_id
+    AND (o.file_hash IN (h.file_hash, h.source_hash) OR o.source_hash IN (h.file_hash, h.source_hash))
+  WHERE h.problem_id = s.problem_id AND h.user_id = s.user_id)`;
+const PROBLEM_WHERE = (test) => `EXISTS (SELECT 1 FROM coding_problems fp WHERE fp.id = s.problem_id AND ${test})`;
+
+/**
+ * Narrows a review list: `q` (a LIKE pattern) matches the name, reg ID or problem title; `topicId` (0 for
+ * no topic); `teamId`; `since` the earliest sending time; `same` only work sharing a file with someone else.
+ */
+function narrow(filter, params) {
+  if (!filter) return '';
+  let sql = '';
+  if (filter.q) {
+    sql += ` AND (u.name LIKE ? OR u.reg_id LIKE ? OR ${PROBLEM_WHERE('fp.title LIKE ?')})`;
+    params.push(filter.q, filter.q, filter.q);
+  }
+  if (filter.topicId === 0) sql += ` AND ${PROBLEM_WHERE('fp.topic_id IS NULL')}`;
+  else if (filter.topicId) {
+    sql += ` AND ${PROBLEM_WHERE('fp.topic_id = ?')}`;
+    params.push(filter.topicId);
+  }
+  if (filter.teamId) {
+    sql += ' AND EXISTS (SELECT 1 FROM team_members fm WHERE fm.user_id = s.user_id AND fm.team_id = ?)';
+    params.push(filter.teamId);
+  }
+  if (filter.since) {
+    sql += ' AND s.sent_at >= ?';
+    params.push(filter.since);
+  }
+  if (filter.same) sql += ` AND ${SAME_FILE}`;
+  return sql;
+}
+
 export function proofModel(db) {
   return {
     /* ---------- Sending ---------- */
@@ -111,11 +145,12 @@ export function proofModel(db) {
     },
 
     /** `view` is one of the entries above. */
-    async review({ view, userIds = null, limit }) {
+    async review({ view, userIds = null, filter = null, limit }) {
       const params = [];
-      const scope = only(userIds, params);
+      const scope = only(userIds, params) + narrow(filter, params);
       const [rows] = await db.execute(
         `SELECT s.problem_id AS problemId, s.user_id AS userId, s.status, s.late, s.proof_url AS proofUrl, s.note, s.reason,
+                p.description, p.topic_id AS topicId, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic,
                 (SELECT DATE_FORMAT(a.due_on, '%Y-%m-%d') FROM coding_assignments a WHERE a.problem_id = s.problem_id AND a.user_id = s.user_id) AS due,
                 s.sent_at AS sentAt, s.decided_at AS decidedAt, s.faculty_only AS facultyOnly,
                 d.name AS decidedBy, d.role AS decidedByRole, c.name AS checkedBy, s.lead_checked_at AS checkedAt,
@@ -133,11 +168,20 @@ export function proofModel(db) {
       return rows;
     },
 
-    async counts({ views, userIds = null }) {
+    /** What the review lists can be narrowed to. */
+    async choices() {
+      const [[topics], [teams]] = await Promise.all([
+        db.query('SELECT id, name FROM coding_topics ORDER BY name'),
+        db.query('SELECT id, name FROM teams ORDER BY name'),
+      ]);
+      return { topics, teams };
+    },
+
+    async counts({ views, userIds = null, filter = null }) {
       const result = {};
       for (const [view, { where }] of Object.entries(views)) {
         const params = [];
-        const scope = only(userIds, params);
+        const scope = only(userIds, params) + narrow(filter, params);
         const [[row]] = await db.execute(
           `SELECT COUNT(*) AS n FROM coding_solves s JOIN users u ON u.id = s.user_id WHERE ${LIVE_STUDENT} AND ${where}${scope}`,
           params,

@@ -3,7 +3,7 @@
 // The server decides who may see and decide each one.
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpError } from '../../lib/httpError.js';
-import { withTransaction } from '../../lib/sql.js';
+import { likeText, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { webAddress } from '../teams/learning.rules.js';
 import { FACULTY_VIEWS, LATE_VIEWS, LEAD_VIEWS } from './proof.model.js';
@@ -17,6 +17,23 @@ const HOUR = 3_600_000;
 // Whole seconds: the database would otherwise round, and a time read back must match exactly.
 const wholeNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+const SENT_DAYS = [1, 7, 30];
+
+/** `q` text, `topic` an id or 0 for no topic, `team` an id, `days` sent within, `same=1` copies only. */
+function readFilter(query = {}) {
+  const filter = {};
+  const q = String(query.q ?? '').trim().slice(0, 80);
+  if (q) filter.q = likeText(q);
+  if (query.topic !== undefined && query.topic !== '') filter.topicId = query.topic === '0' ? 0 : v.id(query.topic, 'Topic');
+  if (query.team) filter.teamId = v.id(query.team, 'Team');
+  if (query.days) {
+    const days = Number(query.days);
+    if (!SENT_DAYS.includes(days)) throw v.bad('Choose when it was sent');
+    filter.since = new Date(Date.now() - days * 24 * HOUR);
+  }
+  if (query.same === '1') filter.same = true;
+  return filter;
+}
 
 export function proofService({ db, model, coding, store, timeZone }) {
   const unlink = (names) => store.remove(names).catch((error) => console.error('could not remove a screenshot:', error.code || error.message));
@@ -27,12 +44,18 @@ export function proofService({ db, model, coding, store, timeZone }) {
     return { ...team, memberIds: (await coding.activeStudents({ teamId: team.id })).map((m) => m.id) };
   }
 
-  /** One review list. `team` limits it to a lead's members, leaving the lead's own out. `late` is faculty's late work. */
-  async function list(view, team = null, leadId = null, late = false) {
+  /**
+   * One review list. `team` limits it to a lead's members, leaving the lead's own out. `late` is faculty's
+   * late work. `query` narrows it (see readFilter); the counts are of the narrowed lists.
+   */
+  async function list(view, team = null, leadId = null, late = false, query = {}) {
     const views = team ? LEAD_VIEWS : late ? LATE_VIEWS : FACULTY_VIEWS;
     if (!Object.hasOwn(views, view)) throw v.bad('Choose which list');
+    const filter = readFilter(query);
     const userIds = team ? team.memberIds.filter((id) => id !== leadId) : null;
-    const [rows, counts] = await Promise.all([model.review({ view: views[view], userIds, limit: LIST_MAX }), model.counts({ views, userIds })]);
+    const [rows, counts, choices] = await Promise.all([
+      model.review({ view: views[view], userIds, filter, limit: LIST_MAX }), model.counts({ views, userIds, filter }), model.choices(),
+    ]);
 
     const shots = await model.shotsOf([...new Set(rows.map((row) => row.userId))]);
     const hashesOf = (shot) => [shot.fileHash, shot.sourceHash].filter(Boolean);
@@ -53,6 +76,9 @@ export function proofService({ db, model, coding, store, timeZone }) {
       view,
       xpEach: CODING_XP,
       counts,
+      topics: choices.topics,
+      // A lead's list is their own team only.
+      teams: team ? [] : choices.teams,
       items: rows.map((row) => {
         const own = mine(row);
         return {
@@ -62,6 +88,11 @@ export function proofService({ db, model, coding, store, timeZone }) {
           regId: row.regId,
           team: row.team,
           title: row.title,
+          // The problem itself, so it can be read beside the screenshots.
+          url: row.url,
+          description: row.description,
+          topicId: row.topicId,
+          topic: row.topic,
           platform: platformName(row),
           written: row.platform === 'own',
           // Checked on Codeforces: there are no screenshots to look at.
@@ -179,8 +210,8 @@ export function proofService({ db, model, coding, store, timeZone }) {
       return { path: store.pathOf(shot.storedName), mime: shot.mime };
     },
 
-    async leadList(user, view) {
-      return list(view, await teamOf(user), user.id);
+    async leadList(user, view, query = {}) {
+      return list(view, await teamOf(user), user.id, false, query);
     },
 
     async leadDecide(user, body) {

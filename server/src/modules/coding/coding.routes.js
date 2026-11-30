@@ -13,7 +13,7 @@ export function codingRoutes(coding, proof) {
   const router = Router();
   const id = (req) => v.id(req.params.id, 'Problem');
   const student = (req) => v.id(req.params.userId, 'Student');
-  router.get('/review', async (req, res) => res.json(await proof.list(String(req.query.view ?? 'waiting'), null, null, req.query.late === '1')));
+  router.get('/review', async (req, res) => res.json(await proof.list(String(req.query.view ?? 'waiting'), null, null, req.query.late === '1', req.query)));
   router.get('/shots/:id', (req, res) => sendPicture(req, res, proof));
   router.get('/', async (req, res) => res.json(await coding.list()));
   const topic = (req) => v.id(req.params.id, 'Topic');
@@ -63,7 +63,7 @@ export function practiceRoutes(coding, proof) {
     res.json(await coding.mine(req.user));
   });
   router.get('/shots/:id', (req, res) => sendPicture(req, res, proof));
-  router.get('/team/review', async (req, res) => res.json(await proof.leadList(req.user, String(req.query.view ?? 'waiting'))));
+  router.get('/team/review', async (req, res) => res.json(await proof.leadList(req.user, String(req.query.view ?? 'waiting'), req.query)));
   router.post('/team/assign', async (req, res) => res.json(await coding.leadAssign(req.user, req.body)));
   router.post('/team/unassign', async (req, res) => res.json(await coding.leadUnassign(req.user, req.body)));
   router.post('/team/decide', async (req, res) => {
