@@ -9,7 +9,7 @@ import { RankRow } from './RankRow.jsx';
 import { LoadMore, useRanked } from './useRanked.jsx';
 
 const row = (item, key) => (
-  <RankRow key={key} row={item} detail={`Level ${item.level}${item.me && item.anonymous ? ' · others see you as anonymous' : ''}`} points={`${item.xp.toLocaleString('en-IN')} XP`} />
+  <RankRow key={key} row={item} detail={`Level ${item.level} · ${plural(item.solved ?? 0, 'problem')} solved${item.me && item.anonymous ? ' · others see you as anonymous' : ''}`} points={`${item.xp.toLocaleString('en-IN')} XP`} />
 );
 
 const number = (value) => value.toLocaleString('en-IN');

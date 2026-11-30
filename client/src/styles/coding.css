@@ -123,3 +123,22 @@
 .cd-pager { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin-top: 12px; text-align: center }
 .cd-pager small { display: block; color: var(--mute); font-size: 12px }
 .cd-loading { opacity: .55; pointer-events: none; transition: opacity .15s }
+
+/* Faculty choose the XP, when Custom XP is on. */
+.cd-xp { display: flex; gap: 8px; align-items: end }
+.cd-xp .field { flex: 0 0 120px; margin: 0 }
+.cd-xp small { color: var(--mute); font-size: 12px; padding-bottom: 10px }
+
+/* The auto-check: test cases, pasted code and what each test gave. */
+.cd-tests { display: grid; gap: 8px; margin: 0; border: 1px solid var(--line); min-width: 0 }
+.cd-tests legend { font-weight: 600; padding: 0 4px }
+.cd-tests legend small { font-weight: 400; color: var(--mute) }
+.cd-test { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end }
+.cd-test .field { margin: 0; min-width: 0 }
+.cd-test textarea, .cd-code { font: 13px ui-monospace, Consolas, monospace; tab-size: 4 }
+.cd-code-view { margin: 6px 0; padding: 10px; max-height: 320px; overflow: auto; border-radius: 8px; font: 12px/1.5 ui-monospace, Consolas, monospace; background: color-mix(in srgb, var(--ink) 6%, transparent); white-space: pre }
+.cd-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; overflow-wrap: anywhere }
+.cd-runs .ok { color: color-mix(in srgb, var(--good), var(--ink) 35%) }
+.cd-runs .no { color: color-mix(in srgb, var(--bad), var(--ink) 35%) }
+.cd-runs code { font: 12px ui-monospace, Consolas, monospace; white-space: pre-wrap }
+.cd-run summary { font-size: 13px }

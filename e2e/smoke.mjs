@@ -2805,6 +2805,79 @@ await check('faculty search, group and step through screenshots beside the probl
   await done(page);
 });
 
+await check('faculty: teams, a student profile with XP by hand, test cases, and the auto-check on pasted code', async () => {
+  await db.query("INSERT INTO settings (name, value) VALUES ('custom_xp', 'true') ON DUPLICATE KEY UPDATE value = 'true'");
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/leaderboard`);
+  await page.getByRole('tab', { name: 'Teams' }).click();
+  await page.locator('.rw-team').first().waitFor();
+  await overflow(page);
+  await shot(page, 'leaderboard-teams');
+  await page.getByRole('tab', { name: 'Students' }).click();
+  const first = page.locator('.rw-open').first();
+  await first.waitFor();
+  // A tap anywhere on the row opens the profile.
+  await first.locator('small').click();
+  await sheet(page).getByText('problems solved', { exact: true }).waitFor();
+  await sheet(page).locator('.rw-heat').waitFor();
+  await overflow(page);
+  await shot(page, 'student-profile');
+  await sheet(page).getByLabel('XP', { exact: true }).fill('5');
+  await sheet(page).getByLabel('Reason').fill('Helped in the lab');
+  await sheet(page).getByRole('button', { name: 'Give', exact: true }).click();
+  await sheet(page).getByText('Helped in the lab').waitFor();
+  assert.equal((await db.query("SELECT xp FROM xp_grants WHERE reason = 'Helped in the lab'"))[0][0].xp, 5);
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+
+  // A problem with a test case.
+  await page.goto(`${origin}/faculty/coding`);
+  await page.getByRole('button', { name: 'Add problem' }).first().click();
+  await sheet(page).getByRole('tab', { name: 'Write my own' }).click();
+  await sheet(page).getByLabel('Title', { exact: true }).fill('Double it');
+  await sheet(page).getByLabel('Problem', { exact: true }).fill('Read a number and print twice it.');
+  await sheet(page).getByRole('button', { name: 'Add a test case' }).click();
+  await sheet(page).getByLabel('Input 1').fill('21');
+  await sheet(page).getByLabel('Output 1').fill('42');
+  await overflow(page);
+  await sheet(page).getByRole('button', { name: 'Add to my list' }).click();
+  await sheet(page).waitFor({ state: 'detached' });
+  const [[problem]] = await db.query("SELECT id, tests FROM coding_problems WHERE title = 'Double it'");
+  assert.deepEqual(typeof problem.tests === 'string' ? JSON.parse(problem.tests) : problem.tests, [{ input: '21', output: '42' }]);
+  await db.query("INSERT INTO coding_assignments (problem_id, user_id, via) VALUES (?, ?, 'chosen')", [problem.id, await userId('22CS091')]);
+
+  // The student pastes their code with the screenshot; the server runs it.
+  const student = await asStudent('22CS091', 375);
+  await student.goto(`${origin}/student/coding`);
+  const solved = student.getByRole('button', { name: 'I solved Double it' });
+  for (const fold of await student.locator('.cd-fold').all()) {
+    if (await solved.count()) break;
+    if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+  }
+  await solved.click();
+  await sheet(student).getByLabel('Your code (Python)').fill('print("Mohan Member")\nn = int(input())\nprint(n * 2)');
+  await sheet(student).locator('input[type=file]').setInputFiles(small);
+  await sheet(student).locator('.cd-thumbs li').waitFor();
+  await overflow(student);
+  await shot(student, 'send-code');
+  await sheet(student).getByRole('button', { name: 'Send for check' }).click();
+  await sheet(student).waitFor({ state: 'detached' });
+  await until('the auto-check', async () => (await db.query('SELECT check_result AS r FROM coding_solves WHERE problem_id = ?', [problem.id]))[0][0]?.r === 'pass', 60_000);
+
+  await page.goto(`${origin}/faculty/coding`);
+  await page.getByRole('tab', { name: /^Screenshots/ }).click();
+  await page.getByLabel('Search').fill('Double it');
+  const card = page.locator('.cd-card', { hasText: 'Double it' });
+  await card.getByText('Auto-check: 1 of 1 tests passed').waitFor();
+  await card.getByText('See the code and tests').click();
+  await card.getByText('print(n * 2)', { exact: false }).waitFor();
+  await overflow(page);
+  await shot(page, 'review-autocheck');
+  await done(student);
+  await done(page);
+  await db.query('DELETE FROM coding_problems WHERE id = ?', [problem.id]);
+  await db.query("UPDATE settings SET value = 'false' WHERE name = 'custom_xp'");
+});
+
 // Last, as it replaces everything and signs everyone out.
 await check('faculty download a backup, lose data, and get all of it back from the file', async () => {
   const counts = async () => {

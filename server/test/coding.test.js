@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { createCodeforces } from '../src/modules/coding/codeforces.js';
+import { examplesIn, judge, readTests, testsOf } from '../src/modules/coding/autocheck.js';
 import { codeforcesKey, handle, readProblemLink, solvedFrom } from '../src/modules/coding/rules.js';
 import { addUser, post, setup, signedIn } from './helpers.js';
 
@@ -759,5 +760,83 @@ describe('screenshot proof', () => {
     assert.equal((await faculty.get(`/api/coding/problems/${problems.two}`)).body.students.length, 4);
     assert.deepEqual((await post(faculty, `/api/coding/problems/${problems.two}/unassign`, { all: true })).body, { removed: 4 });
     assert.deepEqual((await practice('STU001')).items.filter((row) => row.id === problems.two), []);
+  });
+});
+
+describe('the auto-check and custom XP', () => {
+  const settings = (body) => faculty.put('/api/settings').set('X-Quiz-App', '1').send(body);
+  const EVEN_ODD = 'print("Riya Kulkarni")\nprint("22CS045")\nn = int(input())\nif n % 2 == 0:\n    print("Even")\nelse:\n    print("Odd")';
+
+  test('tests come from the faculty, or from the examples in a written problem', () => {
+    assert.deepEqual(examplesIn('Read a number.\n\nExample\nInput: 7\nOutput: Odd\n\nSample Input 2:\n4\nSample Output 2:\nEven'),
+      [{ input: '7', output: 'Odd' }, { input: '4', output: 'Even' }]);
+    assert.deepEqual(examplesIn('Output: lonely'), [], 'an output with no input');
+    assert.deepEqual(testsOf({ platform: 'own', tests: null, description: 'Input: 1\nOutput: 2' }), [{ input: '1', output: '2' }]);
+    assert.deepEqual(testsOf({ platform: 'leetcode', tests: null, description: 'Input: 1\nOutput: 2' }), [], 'a site problem needs its own');
+    assert.deepEqual(testsOf({ platform: 'leetcode', tests: '[{"input":"3","output":"9"}]' }), [{ input: '3', output: '9' }]);
+    assert.equal(readTests([]), null);
+    assert.throws(() => readTests([{ input: '1', output: '' }]), /needs its output/);
+    assert.throws(() => readTests(Array.from({ length: 21 }, () => ({ input: '', output: '1' }))), /at most 20/);
+  });
+
+  test('only the last printed lines count, and an error is not a pass', () => {
+    const tests = [{ input: '7', output: 'Odd' }, { input: '4', output: 'Even' }];
+    assert.equal(judge([{ out: 'Riya\n22CS045\nOdd\n' }, { out: 'Riya\n22CS045\nEven  \n' }], tests).result, 'pass');
+    assert.deepEqual(Object.values(judge([{ out: 'Odd\n' }, { out: 'Odd\n' }], tests)).slice(0, 2), ['fail', '1 of 2 tests passed']);
+    assert.equal(judge([{ out: '', error: 'SyntaxError: invalid syntax' }, { out: '', error: 'SyntaxError: invalid syntax' }], tests).result, 'error');
+  });
+
+  test('pasted code is run on the tests, and the result is shown to faculty only', async () => {
+    const made = (await post(faculty, '/api/coding/problems', { title: 'Even or odd check', description: 'Print Even or Odd.', tests: [{ input: '7', output: 'Odd' }, { input: '4', output: 'Even' }, { input: '0', output: 'Even' }] })).body;
+    assert.equal(made.tests.length, 3);
+    assert.equal((await post(faculty, '/api/coding/problems', { title: 'Bad tests', description: 'x', tests: [{ input: '1' }] })).status, 400);
+    await assign(made.id, { to: 'students', studentIds: [ids.STU003, ids.STU004] });
+    const mine = item(await practice('STU003'), made.id);
+    assert.deepEqual([mine.codeCheck, mine.tests], [true, undefined], 'students see that it is checked, never the tests');
+
+    assert.equal((await send('STU003', made.id, { pictures: [png('even odd right')], code: EVEN_ODD })).status, 200);
+    assert.equal((await send('STU004', made.id, { pictures: [png('even odd wrong')], code: EVEN_ODD.replace('== 0', '== 1') })).status, 200);
+    await app.locals.checksDone();
+    const rows = (await review()).items.filter((row) => row.problemId === made.id);
+    const of = (regId) => rows.find((row) => row.regId === regId);
+    assert.deepEqual([of('STU003').check.result, of('STU003').check.note], ['pass', '3 of 3 tests passed']);
+    assert.deepEqual([of('STU004').check.result, of('STU004').check.tests.map((t) => t.ok)], ['fail', [false, false, false]]);
+    assert.equal(of('STU003').code, EVEN_ODD);
+    assert.deepEqual((await faculty.get('/api/coding/review?view=waiting&check=pass')).body.items.filter((row) => row.problemId === made.id).map((row) => row.regId), ['STU003']);
+    assert.equal((await faculty.get('/api/coding/review?view=waiting&check=maybe')).status, 400);
+
+    // Turned on, a pass is confirmed with the XP and no one deciding; a fail still waits.
+    assert.equal((await settings({ autoXp: true })).status, 200);
+    const before = await xpOf('STU003');
+    assert.equal((await send('STU003', made.id, { pictures: [png('even odd again')], code: EVEN_ODD })).status, 200);
+    await app.locals.checksDone();
+    assert.deepEqual([item(await practice('STU003'), made.id).status, await xpOf('STU003')], ['solved', before + 15]);
+    const confirmed = (await review('confirmed')).items.find((row) => row.problemId === made.id && row.regId === 'STU003');
+    assert.deepEqual([confirmed.byCheck, confirmed.decidedBy], [true, null]);
+    assert.equal(item(await practice('STU004'), made.id).status, 'waiting');
+    await settings({ autoXp: false });
+
+    // Code that never ends, or that reaches outside Python, gets nowhere.
+    assert.equal((await send('STU004', made.id, { pictures: [png('loop')], code: 'while True:\n    pass' })).status, 200);
+    await app.locals.checksDone();
+    assert.match((await review()).items.find((row) => row.problemId === made.id && row.regId === 'STU004').check.note, /too long|stopped/i);
+    assert.equal((await send('STU004', made.id, { pictures: [png('escape')], code: 'import sys\nsys.modules.pop("js", None)\nimport js\nprint(js.process)' })).status, 200);
+    await app.locals.checksDone();
+    const escape = (await review()).items.find((row) => row.problemId === made.id && row.regId === 'STU004').check;
+    assert.equal(escape.tests[0].got, 'None', 'no process to reach');
+    assert.equal((await send('STU004', made.id, { pictures: [png('big')], code: 'x'.repeat(20001) })).status, 400);
+
+    // Custom XP: only when on, and within the limit.
+    assert.equal((await decide(made.id, ids.STU004, { ok: true, xp: 25 })).status, 403);
+    await settings({ customXp: true, xpMax: 30 });
+    assert.equal((await decide(made.id, ids.STU004, { ok: true, xp: 31 })).status, 400);
+    const was = await xpOf('STU004');
+    assert.equal((await decide(made.id, ids.STU004, { ok: true, xp: 25 })).status, 204);
+    assert.equal(await xpOf('STU004'), was + 25);
+    assert.equal((await undo(made.id, ids.STU004)).status, 204);
+    assert.equal(await xpOf('STU004'), was, 'undo takes back what was given');
+    await settings({ customXp: false });
+    await remove(faculty, `/api/coding/problems/${made.id}`);
+    await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
   });
 });

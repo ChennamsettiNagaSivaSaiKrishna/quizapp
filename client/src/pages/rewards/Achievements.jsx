@@ -27,7 +27,7 @@ function useWeeks() {
 }
 
 /** One column a week, Monday at the top, ending with this week. */
-function Activity({ activity }) {
+export function Activity({ activity }) {
   const weeks = useWeeks();
   const today = Date.parse(`${activity.today}T00:00:00Z`);
   const monday = today - ((new Date(today).getUTCDay() + 6) % 7) * DAY;
@@ -130,6 +130,24 @@ function Badge({ badge, full, onShow }) {
   );
 }
 
+/** XP faculty gave or took by hand, with their reason. Shown to the student and on their profile for faculty. */
+export function Grants({ grants, title = 'XP from your faculty' }) {
+  if (!grants?.length) return null;
+  return (
+    <section className="panel neu" aria-labelledby="grants-heading">
+      <h2 id="grants-heading">{title}</h2>
+      <ul className="rw-grants">
+        {grants.map((grant, i) => (
+          <li key={i}>
+            <strong className={grant.xp > 0 ? 'up' : 'down'}>{grant.xp > 0 ? '+' : '−'}{Math.abs(grant.xp)} XP</strong>
+            <span>{grant.reason}<small>{[grant.givenBy, dayText.format(new Date(grant.at))].filter(Boolean).join(' · ')}</small></span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Achievements() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -168,6 +186,7 @@ export function Achievements() {
         <>
           <Stats data={data} />
           <Activity activity={data.activity} />
+          <Grants grants={data.grants} />
           <h2 className="rw-heading">Badges <span className="ex-note">{shown.length} of {data.maxShown} shown beside your name</span></h2>
           <ul className="rw-badges">
             {data.badges.map((badge) => <Badge key={badge.id} badge={badge} full={shown.length >= data.maxShown} onShow={show} />)}

@@ -9,6 +9,7 @@ import { StudentPicker } from '../quizzes/StudentPicker.jsx';
 import { Tag } from '../teams/parts.jsx';
 import { OpenLink, siteLine } from './parts.jsx';
 import { ProblemStatus } from './ProblemStatus.jsx';
+import { filledTests, TestCases } from './TestCases.jsx';
 import { TopicChoice, topicBody } from './TopicChoice.jsx';
 
 /** A hint while typing; the server decides what the link really is. */
@@ -93,6 +94,7 @@ export function AddProblem({ topics, topic = '', onClose, onAdded }) {
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
+  const [tests, setTests] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const own = kind === 'own';
@@ -105,7 +107,8 @@ export function AddProblem({ topics, topic = '', onClose, onAdded }) {
     setBusy(true);
     setError('');
     try {
-      onAdded(await api('/coding/problems', { method: 'POST', body: { url: own ? '' : url, title, description: text, ...topicBody(topicId, give) } }));
+      const given = filledTests(tests);
+      onAdded(await api('/coding/problems', { method: 'POST', body: { url: own ? '' : url, title, description: text, ...(given.length ? { tests: given } : {}), ...topicBody(topicId, give) } }));
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -133,6 +136,7 @@ export function AddProblem({ topics, topic = '', onClose, onAdded }) {
           <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={own ? 8 : 3} />
         </label>
         {own && <div className="tm-flags"><Tag kind="info">Screenshot, then confirmed by hand, 15 XP</Tag></div>}
+        {!looksCodeforces(url) && <TestCases tests={tests} onChange={setTests} disabled={busy} />}
         <ErrorNote>{error}</ErrorNote>
         <SheetActions onCancel={onClose} busy={busy}>
           <button type="submit" className="btn btn-primary clay" disabled={busy}><Plus aria-hidden="true" />Add to my list</button>
@@ -277,13 +281,14 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
   const [topicId, setTopicId] = useState('');
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
+  const [tests, setTests] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const base = `/coding/problems/${problemId}`;
 
   useEffect(() => {
     api(base)
-      .then((next) => { setData(next); setTitle(next.problem.title); setText(next.problem.description ?? ''); setTopicId(String(next.problem.topicId ?? '')); })
+      .then((next) => { setData(next); setTitle(next.problem.title); setText(next.problem.description ?? ''); setTests(next.problem.tests ?? []); setTopicId(String(next.problem.topicId ?? '')); })
       .catch((err) => setError(err.message));
   }, [base]);
 
@@ -301,10 +306,11 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
   const change = (event) => {
     event.preventDefault();
     run(async () => {
-      const problem = await api(base, { method: 'PATCH', body: { title, description: text } });
+      const problem = await api(base, { method: 'PATCH', body: { title, description: text, tests: filledTests(tests) } });
       setData((now) => ({ ...now, problem }));
       setTitle(problem.title);
       setText(problem.description ?? '');
+      setTests(problem.tests ?? []);
     });
   };
   const move = (next) => {
@@ -359,7 +365,9 @@ export function ProblemSheet({ problemId, topics, onClose, onChanged }) {
                 {data.problem.written ? 'Problem' : 'Description (optional)'}
                 <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={data.problem.written ? 7 : 3} />
               </label>
-              <button type="submit" className="btn btn-soft btn-sm self-start" disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? ''))}>Save changes</button>
+              {!data.problem.auto && <TestCases tests={tests} onChange={setTests} disabled={busy} />}
+              <button type="submit" className="btn btn-soft btn-sm self-start"
+                disabled={busy || !title.trim() || (title === data.problem.title && text === (data.problem.description ?? '') && JSON.stringify(filledTests(tests)) === JSON.stringify(data.problem.tests ?? []))}>Save changes</button>
             </form>
           </details>
           <ProblemStatus title={data.problem.title} students={data.students} busy={busy} onDeadline={deadline} onTakeBack={(id) => unassign({ studentIds: [id] })} />

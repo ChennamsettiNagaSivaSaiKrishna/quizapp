@@ -17,7 +17,11 @@ export function leaderboardRoutes(rewards, requireRole) {
   const router = Router();
   router.get('/', async (req, res) =>
     res.json(req.user.role === 'faculty' ? await rewards.standings(req.query) : await rewards.leaderboard(req.user, req.query)));
-  router.get('/teams', requireRole('student'), async (req, res) => res.json(await rewards.teamBoard(req.user, req.query)));
+  router.get('/teams', async (req, res) =>
+    res.json(req.user.role === 'faculty' ? await rewards.teamStandings(req.query) : await rewards.teamBoard(req.user, req.query)));
+  // A student's whole profile, and XP given or taken by hand: faculty only.
+  router.get('/students/:id', requireRole('faculty'), async (req, res) => res.json(await rewards.profile(v.id(req.params.id, 'Student'))));
+  router.post('/students/:id/xp', requireRole('faculty'), async (req, res) => res.json(await rewards.grant(req.user, v.id(req.params.id, 'Student'), req.body)));
   return router;
 }
 

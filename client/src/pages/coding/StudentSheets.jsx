@@ -24,6 +24,7 @@ export function UploadSheet({ item, onClose, onSaved }) {
   const [pictures, setPictures] = useState([]);
   const [url, setUrl] = useState(item.proofUrl ?? '');
   const [note, setNote] = useState(item.note ?? '');
+  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
@@ -60,7 +61,7 @@ export function UploadSheet({ item, onClose, onSaved }) {
     setBusy(true);
     setError('');
     try {
-      const body = { pictures: pictures.map(({ data, source }) => ({ data, source })), url, note };
+      const body = { pictures: pictures.map(({ data, source }) => ({ data, source })), url, note, ...(code.trim() ? { code } : {}) };
       onSaved(await api(`/practice/problems/${item.id}/solved`, { method: 'POST', body }));
     } catch (err) {
       setError(err.message);
@@ -72,6 +73,15 @@ export function UploadSheet({ item, onClose, onSaved }) {
   return (
     <Sheet title={item.title} onClose={onClose} busy={busy}>
       <form className="form" onSubmit={send} noValidate>
+        {item.codeCheck && (
+          <>
+            <label className="field">
+              Your code (Python)
+              <textarea className="area neu-in cd-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={20000} rows={7} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
+            </label>
+            <p className="ex-note">Paste the code from your screenshot. It is run on your faculty's test cases; your name and roll number printed first are fine.</p>
+          </>
+        )}
         {pictures.length < MAX_PICTURES && (
           <label className="cd-drop">
             <ImagePlus aria-hidden="true" />

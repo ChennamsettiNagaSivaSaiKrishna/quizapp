@@ -114,3 +114,29 @@
 
 /* Team rows have no badges, so the name gets their room. */
 .rw-row.rw-team small { overflow-wrap: anywhere }
+
+/* Faculty open a student from the leaderboard. */
+.rw-open { cursor: pointer }
+.rw-open strong button { all: unset; cursor: pointer; overflow-wrap: anywhere }
+.rw-open strong button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px }
+.rw-open:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)) }
+
+/* A student's profile, for faculty. */
+.rw-profile { display: grid; gap: 14px; min-width: 0 }
+.rw-profile > .ex-note { margin: 0; overflow-wrap: anywhere }
+.rw-facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px }
+.rw-facts li { display: grid; gap: 2px; text-align: center; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface) }
+.rw-facts strong { font: 600 20px var(--fm, inherit) }
+.rw-facts small, .rw-topics small { color: var(--mute); font-size: 12px }
+.rw-topics { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px }
+.rw-topics li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere }
+.rw-give { display: grid; gap: 8px; margin: 0 }
+.rw-give-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 3fr); gap: 8px }
+.rw-give-row .field { margin: 0; min-width: 0 }
+
+/* XP given or taken by hand. */
+.rw-grants { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+.rw-grants li { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; align-items: start; overflow-wrap: anywhere }
+.rw-grants strong.up { color: color-mix(in srgb, var(--good), var(--ink) 30%) }
+.rw-grants strong.down { color: color-mix(in srgb, var(--bad), var(--ink) 30%) }
+.rw-grants small { display: block; color: var(--mute); font-size: 12px }

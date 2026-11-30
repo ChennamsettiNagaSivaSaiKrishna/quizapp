@@ -129,6 +129,7 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   const coding = codingService({ db, model: codeModel, codeforces, proof, timeZone: config.timeZone });
   // The server runs this on a timer too.
   app.locals.purgeShots = proof.purge;
+  app.locals.checksDone = proof.checksDone;
   // Deleting a quiz or a student forever takes their files too. A failure here is retried by the timer.
   const erased = () => Promise.all([
     review.sweep().catch((error) => console.error('photo clean-up failed:', error.code || error.message)),

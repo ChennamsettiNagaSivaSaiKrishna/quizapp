@@ -2,7 +2,7 @@
 import { marks } from '../../lib/sql.js';
 import { WITH_LEAD } from './stage.js';
 
-const PROBLEM = `p.id, p.platform, p.problem_key AS problemKey, p.title, p.url, p.description, p.created_at AS createdAt,
+const PROBLEM = `p.id, p.platform, p.problem_key AS problemKey, p.title, p.url, p.description, p.tests, p.created_at AS createdAt,
   p.topic_id AS topicId, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic`;
 const LIVE_STUDENT = "u.role = 'student' AND u.deleted_at IS NULL AND u.active = 1";
 const SOLVE = 's.status, s.late, s.proof_url AS proofUrl, s.note, s.reason, s.solved_at AS solvedAt, s.sent_at AS sentAt';
@@ -72,16 +72,16 @@ export function codingModel(db) {
       return Number(row.n);
     },
 
-    async insertProblem({ platform, key, title, url, description, topicId = null }, userId, now, connection = db) {
+    async insertProblem({ platform, key, title, url, description, tests = null, topicId = null }, userId, now, connection = db) {
       const [result] = await connection.execute(
-        'INSERT INTO coding_problems (platform, problem_key, title, url, description, topic_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [platform, key, title, url, description, topicId, userId, now],
+        'INSERT INTO coding_problems (platform, problem_key, title, url, description, tests, topic_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [platform, key, title, url, description, tests && JSON.stringify(tests), topicId, userId, now],
       );
       return result.insertId;
     },
 
-    async change(problemId, { title, description, topicId }) {
-      await db.execute('UPDATE coding_problems SET title = ?, description = ?, topic_id = ? WHERE id = ?', [title, description, topicId, problemId]);
+    async change(problemId, { title, description, tests, topicId }) {
+      await db.execute('UPDATE coding_problems SET title = ?, description = ?, tests = ?, topic_id = ? WHERE id = ?', [title, description, tests && JSON.stringify(tests), topicId, problemId]);
     },
 
     async removeProblem(problemId) {

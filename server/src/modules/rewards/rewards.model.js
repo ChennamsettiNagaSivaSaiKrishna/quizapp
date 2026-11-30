@@ -5,6 +5,9 @@ const micros = (table) => `TIMESTAMPDIFF(MICROSECOND, ${table}.started_at, ${tab
 const RANKABLE = "u.role = 'student' AND u.active = 1 AND u.deleted_at IS NULL AND x.xp > 0";
 const SECTION = 'u.section_id AS sectionId, c.year AS sectionYear, c.name AS section';
 const WITH_SECTION = 'LEFT JOIN sections c ON c.id = u.section_id';
+// Problems that earned XP: one each, whoever confirmed it.
+const SOLVED = '(SELECT COUNT(*) FROM coding_awards ca WHERE ca.user_id = u.id) AS solved';
+const LIVE = "u.role = 'student' AND u.active = 1 AND u.deleted_at IS NULL";
 
 /** Narrows a ranking to a year, a section, both or neither. */
 function narrowed({ year = null, sectionId = null } = {}) {
@@ -113,7 +116,7 @@ export function rewardsModel(db) {
     async ranking({ year = null, sectionId = null, search = '', limit, offset }) {
       const { where, params: scope } = narrowed({ year, sectionId });
       const inner = `
-        SELECT u.id, u.reg_id AS regId, u.name, u.year, ${SECTION}, x.xp, p.avatar, COALESCE(p.anonymous, 0) AS anonymous,
+        SELECT u.id, u.reg_id AS regId, u.name, u.year, ${SECTION}, x.xp, p.avatar, COALESCE(p.anonymous, 0) AS anonymous, ${SOLVED},
                RANK() OVER (ORDER BY x.xp DESC) AS place
           FROM user_xp x JOIN users u ON u.id = x.user_id LEFT JOIN user_profiles p ON p.user_id = u.id ${WITH_SECTION}
          WHERE ${where}`;
@@ -126,7 +129,7 @@ export function rewardsModel(db) {
         [...params, String(limit), String(offset)],
       );
       const [[count]] = await db.execute(`SELECT COUNT(*) AS n FROM (${inner}) r ${found}`, params);
-      return { rows: rows.map((row) => ({ ...row, place: Number(row.place), anonymous: Boolean(Number(row.anonymous)) })), total: Number(count.n) };
+      return { rows: rows.map((row) => ({ ...row, place: Number(row.place), solved: Number(row.solved), anonymous: Boolean(Number(row.anonymous)) })), total: Number(count.n) };
     },
 
     /** The teams of a section, or of a year's sections, with their members' XP added up. */
@@ -145,14 +148,78 @@ export function rewardsModel(db) {
       return rows.map((row) => ({ ...row, members: Number(row.members), total: Number(row.total), mine: Boolean(Number(row.mine)) }));
     },
 
+    /** Every team (faculty), narrowed to a year, a section or a name, with XP and problems solved added up. */
+    async allTeams({ year = null, sectionId = null, search = '' }) {
+      const where = ['1 = 1'];
+      const params = [];
+      if (year) { where.push('c.year = ?'); params.push(year); }
+      if (sectionId) { where.push('t.section_id = ?'); params.push(sectionId); }
+      if (search) { where.push('t.name LIKE ?'); params.push(likeText(search)); }
+      const [rows] = await db.execute(
+        `SELECT t.id, t.name, c.year, c.name AS section, COUNT(*) AS members, COALESCE(SUM(x.xp), 0) AS total, COALESCE(SUM(ca.n), 0) AS solved
+           FROM teams t LEFT JOIN sections c ON c.id = t.section_id
+           JOIN team_members m ON m.team_id = t.id
+           JOIN users u ON u.id = m.user_id AND ${LIVE}
+           LEFT JOIN user_xp x ON x.user_id = u.id
+           LEFT JOIN (SELECT user_id, COUNT(*) AS n FROM coding_awards GROUP BY user_id) ca ON ca.user_id = u.id
+          WHERE ${where.join(' AND ')}
+          GROUP BY t.id, t.name, c.year, c.name`,
+        params,
+      );
+      return rows.map((row) => ({ ...row, members: Number(row.members), total: Number(row.total), solved: Number(row.solved) }));
+    },
+
+    /** A student's coding problems by topic: how many were given, solved, waiting and sent back. */
+    async codingByTopic(userId) {
+      const [rows] = await db.execute(
+        `SELECT MIN(ct.name) AS topic, COUNT(*) AS given, SUM(CASE WHEN s.status = 'solved' THEN 1 ELSE 0 END) AS solved,
+                SUM(CASE WHEN s.status = 'waiting' THEN 1 ELSE 0 END) AS waiting, SUM(CASE WHEN s.status = 'rejected' THEN 1 ELSE 0 END) AS rejected
+           FROM coding_assignments a JOIN coding_problems p ON p.id = a.problem_id
+           LEFT JOIN coding_topics ct ON ct.id = p.topic_id
+           LEFT JOIN coding_solves s ON s.problem_id = a.problem_id AND s.user_id = a.user_id
+          WHERE a.user_id = ?
+          GROUP BY p.topic_id
+          ORDER BY MIN(ct.name) IS NULL, MIN(ct.name)`,
+        [userId],
+      );
+      return rows.map((row) => ({ topic: row.topic, given: Number(row.given), solved: Number(row.solved), waiting: Number(row.waiting), rejected: Number(row.rejected) }));
+    },
+
+    async lastSolved(userId) {
+      const [[row]] = await db.execute(
+        `SELECT p.title, s.solved_at AS at FROM coding_solves s JOIN coding_problems p ON p.id = s.problem_id
+          WHERE s.user_id = ? AND s.status = 'solved' ORDER BY s.solved_at DESC LIMIT 1`,
+        [userId],
+      );
+      return row ?? null;
+    },
+
+    /** XP given or taken by hand, newest first. */
+    async grants(userId, limit = 10) {
+      const [rows] = await db.execute(
+        `SELECT g.xp, g.reason, g.given_at AS at, f.name AS givenBy FROM xp_grants g LEFT JOIN users f ON f.id = g.given_by
+          WHERE g.user_id = ? ORDER BY g.given_at DESC, g.id DESC LIMIT ?`,
+        [userId, String(limit)],
+      );
+      return rows;
+    },
+
+    /** Adds (or, below zero, takes) XP by hand. Never below zero XP. */
+    async grant(connection, { userId, xp, reason, by, now }) {
+      await connection.execute('INSERT INTO xp_grants (user_id, xp, reason, given_by, given_at) VALUES (?, ?, ?, ?, ?)', [userId, xp, reason, by, now]);
+      if (xp > 0) await connection.execute('INSERT INTO user_xp (user_id, xp) VALUES (?, ?) ON DUPLICATE KEY UPDATE xp = xp + ?', [userId, xp, xp]);
+      else await connection.execute('UPDATE user_xp SET xp = IF(xp > ?, xp - ?, 0) WHERE user_id = ?', [-xp, -xp, userId]);
+    },
+
     /** One student's own facts for their row. */
     async person(userId) {
       const [[row]] = await db.execute(
-        `SELECT u.id, u.reg_id AS regId, u.name, u.year, ${SECTION}, p.avatar, COALESCE(p.anonymous, 0) AS anonymous
-           FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id ${WITH_SECTION} WHERE u.id = ?`,
+        `SELECT u.id, u.reg_id AS regId, u.name, u.year, u.role, ${SECTION}, p.avatar, COALESCE(p.anonymous, 0) AS anonymous, ${SOLVED},
+                (SELECT t.name FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = u.id) AS team
+           FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id ${WITH_SECTION} WHERE u.id = ? AND u.deleted_at IS NULL`,
         [userId],
       );
-      return row && { ...row, anonymous: Boolean(Number(row.anonymous)) };
+      return row && { ...row, solved: Number(row.solved), anonymous: Boolean(Number(row.anonymous)) };
     },
 
     /** The counted attempt of everyone who finished a quiz, best first: one place each. */

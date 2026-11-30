@@ -113,6 +113,10 @@ async function seed({ db, config }) {
   await run("INSERT INTO coding_assignments (problem_id, user_id, assigned_by, via, due_on) VALUES (?, ?, ?, 'lead', '2026-12-01')", [problem, ravi, asha]);
   await run("INSERT INTO coding_solves (problem_id, user_id, status, note, sent_at, solved_at, decided_by, decided_at) VALUES (?, ?, 'solved', ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?, UTC_TIMESTAMP())", [problem, ravi, TEXT.slice(0, 200), faculty]);
   await run("INSERT INTO coding_awards (user_id, problem_key, xp) VALUES (?, 'own:abc', 15)", [ravi]);
+  // The auto-check's test cases and code, and XP given by hand.
+  await run(`UPDATE coding_problems SET tests = '[{"input":"1 2","output":"3"}]' WHERE id = ?`, [problem]);
+  await run("UPDATE coding_solves SET code = 'print(sum(map(int, input().split())))', check_result = 'pass', check_note = '1 of 1 tests passed' WHERE problem_id = ?", [problem]);
+  await run("INSERT INTO xp_grants (user_id, xp, reason, given_by, given_at) VALUES (?, 20, ?, ?, UTC_TIMESTAMP())", [ravi, TEXT.slice(0, 200), faculty]);
   await run("INSERT INTO coding_handles (user_id, handle, verified_handle) VALUES (?, 'ravi', 'ravi')", [ravi]);
   await run("INSERT INTO coding_shots (problem_id, user_id, position, stored_name, mime, bytes, file_hash) VALUES (?, ?, 0, '1-3-ff.png', 'image/png', 5, ?)", [problem, ravi, 'a'.repeat(64)]);
   await run('INSERT INTO user_revocations (user_id, token_version) VALUES (?, 0)', [faculty]);

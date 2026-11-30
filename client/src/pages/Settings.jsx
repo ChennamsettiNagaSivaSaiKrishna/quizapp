@@ -11,7 +11,7 @@ import { ProctorOptions } from './quizzes/ProctorOptions.jsx';
 const TYPES = ['mcq', 'tf', 'typed'];
 const MODES = [['off', 'Off'], ['warnings', 'Warnings only'], ['full', 'Full']];
 const RULE_MODES = ['warnings', 'full'];
-const PLAIN = ['questionTypes', 'proctorModes', 'proctorDefault', 'camera', 'allowCustom', 'photoDays', 'photoCeilingMb', 'pingSec', 'awayLimitSec', 'forcePasswordChange'];
+const PLAIN = ['questionTypes', 'proctorModes', 'proctorDefault', 'camera', 'allowCustom', 'photoDays', 'photoCeilingMb', 'pingSec', 'awayLimitSec', 'forcePasswordChange', 'customXp', 'xpMax', 'autoCheck', 'autoXp'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Each mode's rules, one entry for each thing that can be changed in them. */
@@ -182,6 +182,14 @@ export function Settings() {
             <Panel id="st-accounts" title="Accounts">
               <Toggle title="Change password at first sign-in" note="For new and reset accounts" checked={draft.forcePasswordChange} onChange={(next) => set('forcePasswordChange', next)} />
               {!draft.forcePasswordChange && <p className="st-warn">New and reset accounts will keep the shared default password. Anyone who knows it can sign in as them.</p>}
+            </Panel>
+
+            <Panel id="st-xp" title="XP and coding review">
+              <Toggle title="Custom XP" note="Choose the XP when confirming, and give or take XP on a student's profile" checked={draft.customXp} onChange={(next) => set('customXp', next)} />
+              {draft.customXp && <Amount label="Most XP at once" note="1 to 1000" value={draft.xpMax} min={1} max={1000} onChange={(next) => set('xpMax', next)} />}
+              <Toggle title="Auto-check pasted code" note="Runs Python on your test cases, on our server, free" checked={draft.autoCheck} onChange={(next) => set('autoCheck', next)} />
+              {draft.autoCheck && <Toggle title="Give XP when the auto-check passes" note="Off: you still press Confirm" checked={draft.autoXp} onChange={(next) => set('autoXp', next)} />}
+              {draft.autoCheck && draft.autoXp && <p className="st-warn">Work that passes every test gets the XP with no one looking at it. Late work and work for a team lead still wait.</p>}
             </Panel>
           </div>
 

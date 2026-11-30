@@ -3,7 +3,8 @@
 // (see proof.service.js). Both earn the same XP, once for each problem.
 import { randomBytes, randomInt } from 'node:crypto';
 import { HttpError } from '../../lib/httpError.js';
-import { isDuplicate, withTransaction } from '../../lib/sql.js';
+import { fromJson, isDuplicate, withTransaction } from '../../lib/sql.js';
+import { readTests, testsOf } from './autocheck.js';
 import * as v from '../../lib/validate.js';
 import { sectionLabel } from '../classes/placement.js';
 import { dayOf } from '../rewards/rules.js';
@@ -36,7 +37,11 @@ const shape = (problem) => ({
   topicId: problem.topicId ?? null,
   topic: problem.topic ?? null,
   xp: CODING_XP,
+  // Students see only that pasted code is run; the tests themselves are for faculty.
+  codeCheck: testsOf(problem).length > 0,
 });
+/** Faculty also see the test cases they typed. */
+const withTests = (problem) => ({ ...shape(problem), tests: fromJson(problem.tests) ?? [] });
 
 /** "assigned to year 2, by 2 team leads" */
 function assignedWords(rows) {
@@ -187,7 +192,7 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
     const link = linked ? readProblemLink(body.url) : { platform: 'own', key: `own:${randomBytes(12).toString('hex')}`, url: null };
     const title = v.text(body?.title, 'Title', { max: 160, required: !linked }) ?? link.title;
     const description = readDescription(body?.description, { required: !linked });
-    return { ...link, title, description };
+    return { ...link, title, description, tests: readTests(body?.tests) };
   }
 
   // Whole seconds, as Codeforces gives them. The database would otherwise round up,
@@ -320,7 +325,7 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
       const rows = await model.assignments({ problemId });
       const day = today();
       return {
-        problem: shape(problem),
+        problem: withTests(problem),
         students: rows.map((row) => ({
           id: row.userId, name: row.name, regId: row.regId, team: row.team, status: row.status ?? 'open',
           due: row.due, overdue: overdue(row, day), late: Boolean(row.late), solvedAt: row.solvedAt,
@@ -417,7 +422,7 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
           if (students.length) await model.assign(connection, made, students, user.id, 'added', null);
           return made;
         });
-        return { ...shape(await model.problem(id)), given: students.length };
+        return { ...withTests(await model.problem(id)), given: students.length };
       } catch (error) {
         throw isDuplicate(error) ? conflict('That problem is already in your list') : error;
       }
@@ -483,9 +488,10 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
       await model.change(problemId, {
         title: v.text(body?.title, 'Title', { max: 160 }),
         description: body?.description === undefined ? problem.description : readDescription(body.description, { required: problem.platform === 'own' }),
+        tests: body?.tests === undefined ? fromJson(problem.tests) : readTests(body.tests),
         topicId: body?.topicId === undefined ? problem.topicId : await topicFor(body.topicId),
       });
-      return shape(await model.problem(problemId));
+      return withTests(await model.problem(problemId));
     },
 
     /** XP already earned stays. */

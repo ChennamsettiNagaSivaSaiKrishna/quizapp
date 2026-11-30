@@ -3,9 +3,11 @@
 // The server decides who may see and decide each one.
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpError } from '../../lib/httpError.js';
-import { likeText, withTransaction } from '../../lib/sql.js';
+import { fromJson, likeText, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
+import { xpOptions } from '../quizzes/options.js';
 import { webAddress } from '../teams/learning.rules.js';
+import { CODE_MAX, judge, oneAtATime, runPython, testsKey, testsOf } from './autocheck.js';
 import { FACULTY_VIEWS, GROUP_BY, LATE_VIEWS, LEAD_VIEWS } from './proof.model.js';
 import { CODING_XP, isLate, platformName, readPictures, SHOT_DAYS, STUDENT_SHOT_BYTES } from './rules.js';
 
@@ -33,6 +35,10 @@ function readFilter(query = {}) {
     filter.since = new Date(Date.now() - days * 24 * HOUR);
   }
   if (query.same === '1') filter.same = true;
+  if (query.check) {
+    if (!['pass', 'fail', 'none'].includes(query.check)) throw v.bad('Choose an auto-check result');
+    filter.check = query.check;
+  }
   return filter;
 }
 
@@ -46,6 +52,25 @@ function readNumber(value, label, fallback, min = 1) {
 
 export function proofService({ db, model, coding, store, timeZone }) {
   const unlink = (names) => store.remove(names).catch((error) => console.error('could not remove a screenshot:', error.code || error.message));
+  const checks = oneAtATime();
+
+  /** Runs a sending's pasted code on the problem's tests, keeps the result, and gives the XP if Settings say so. */
+  async function check(problemId, userId, sentAt) {
+    const options = await xpOptions(db);
+    if (!options.autoCheck) return;
+    const problem = await coding.problem(problemId);
+    const tests = problem ? testsOf(problem) : [];
+    const code = tests.length ? await model.codeOf(problemId, userId, sentAt) : null;
+    if (!code) return;
+    const key = testsKey(tests);
+    const found = (await model.sameCode(problemId, code, key)) ?? judge(await runPython(code, tests.map((test) => test.input)), tests);
+    await model.saveCheck(problemId, userId, sentAt, { ...found, key });
+    if (found.result !== 'pass' || !options.autoXp) return;
+    await withTransaction(db, async (connection) => {
+      const now = wholeNow();
+      if (await model.autoConfirm(connection, { problemId, userId, sentAt, now })) await coding.award(connection, userId, problem.problemKey, CODING_XP, now);
+    });
+  }
 
   async function teamOf(user) {
     const team = await coding.teamLedBy(user.id);
@@ -70,8 +95,8 @@ export function proofService({ db, model, coding, store, timeZone }) {
     const wanted = query.open === 'none' ? null : readNumber(query.open, 'group', undefined, 0);
     const userIds = team ? team.memberIds.filter((id) => id !== leadId) : null;
     const base = { view: views[view], userIds };
-    const [counts, choices, groups] = await Promise.all([
-      model.counts({ views, userIds, filter }), model.choices(), by ? model.groups({ ...base, filter, by, limit: GROUPS_MAX }) : null,
+    const [counts, choices, groups, options] = await Promise.all([
+      model.counts({ views, userIds, filter }), model.choices(), by ? model.groups({ ...base, filter, by, limit: GROUPS_MAX }) : null, xpOptions(db),
     ]);
 
     // A group no longer there (all decided) gives way to the first.
@@ -101,6 +126,9 @@ export function proofService({ db, model, coding, store, timeZone }) {
     return {
       view,
       xpEach: CODING_XP,
+      // Faculty may choose the XP when Custom XP is on; a lead never gives XP.
+      customXp: !team && options.customXp,
+      xpMax: options.xpMax,
       counts,
       page,
       pages,
@@ -140,6 +168,10 @@ export function proofService({ db, model, coding, store, timeZone }) {
           decidedByLead: row.decidedByRole === 'student',
           // The team lead who looked and passed it on.
           checkedBy: row.checkedBy,
+          // The pasted code and what the auto-check found; confirmed with no one deciding means by the check.
+          code: row.code,
+          check: row.checkResult ? { result: row.checkResult, note: row.checkNote, tests: fromJson(row.checkDetail)?.tests ?? [] } : null,
+          byCheck: row.status === 'solved' && !row.decidedBy && row.checkResult === 'pass',
           checkedAt: row.checkedAt,
           shots: own.filter((shot) => shot.storedName).map((shot) => shot.id),
           deleted: own.length > 0 && own.every((shot) => !shot.storedName),
@@ -149,12 +181,23 @@ export function proofService({ db, model, coding, store, timeZone }) {
     };
   }
 
+  /** The usual XP, or the faculty's own amount while Custom XP is on, never above the limit. */
+  async function chosenXp(value) {
+    if (value === undefined || value === null || value === '') return CODING_XP;
+    const options = await xpOptions(db);
+    if (!options.customXp) throw forbidden('Custom XP is off in Settings');
+    const xp = Number(value);
+    if (!Number.isInteger(xp) || xp < 1 || xp > options.xpMax) throw v.bad(`Give from 1 to ${options.xpMax} XP`);
+    return xp;
+  }
+
   /** Faculty confirm (giving the XP) or send back. A lead passes on (no XP) or sends back. */
   async function decide(by, problemId, userId, body, { lead = false } = {}) {
     const ok = v.bool(body?.ok, 'Confirm');
     const reason = ok ? null : v.text(body?.reason, 'Reason', { max: 300 });
     const sentAt = body?.sentAt ? new Date(body.sentAt) : null;
     if (sentAt && Number.isNaN(sentAt.getTime())) throw v.bad('Reload the list and try again');
+    const xp = ok && !lead ? await chosenXp(body?.xp) : CODING_XP;
     const problem = await coding.problem(problemId);
     if (!problem) throw notFound('Problem');
     if (!(await coding.isAssigned(problemId, userId))) throw notFound('Problem');
@@ -163,7 +206,7 @@ export function proofService({ db, model, coding, store, timeZone }) {
       const what = { problemId, userId, ok, reason, by, now: wholeNow(), sentAt, lead, again: ok && !lead };
       const done = lead && ok ? await model.pass(connection, what) : await model.decide(connection, what);
       if (!done) throw conflict('That is no longer waiting for you. Reload to see it as it is now.');
-      if (ok && !lead) await coding.award(connection, userId, problem.problemKey, CODING_XP, new Date());
+      if (ok && !lead) await coding.award(connection, userId, problem.problemKey, xp, new Date());
     });
   }
 
@@ -195,6 +238,8 @@ export function proofService({ db, model, coding, store, timeZone }) {
       const pictures = readPictures(body?.pictures);
       const url = body?.url?.trim?.() ? webAddress(body.url, 'Link to your solution') : null;
       const note = v.text(body?.note, 'Note', { max: 500, required: false });
+      const code = typeof body?.code === 'string' && body.code.trim() ? body.code.replace(/\r\n/g, '\n').replace(/\0/g, '') : null;
+      if (code && code.length > CODE_MAX) throw v.bad(`The code is longer than ${CODE_MAX} characters`);
       const late = isLate(await coding.dueOf(problemId, user.id), new Date(), timeZone);
 
       const total = pictures.reduce((sum, p) => sum + p.data.length, 0);
@@ -211,6 +256,7 @@ export function proofService({ db, model, coding, store, timeZone }) {
         data: p.data,
       }));
       const written = [];
+      const sentAt = wholeNow();
       let old;
       try {
         for (const shot of shots) {
@@ -219,7 +265,7 @@ export function proofService({ db, model, coding, store, timeZone }) {
         }
         old = await withTransaction(db, async (connection) => {
           if ((await model.lock(connection, problemId, user.id))?.status === 'solved') throw conflict('This one is already confirmed');
-          await model.send(connection, problemId, user.id, { url, note, late }, wholeNow());
+          await model.send(connection, problemId, user.id, { url, note, late, code }, sentAt);
           return model.replaceShots(connection, problemId, user.id, shots);
         });
       } catch (error) {
@@ -227,7 +273,11 @@ export function proofService({ db, model, coding, store, timeZone }) {
         throw error;
       }
       await unlink(old);
+      if (code) checks.queue(() => check(problemId, user.id, sentAt));
     },
+
+    /** Waits for the auto-checks already asked for (tests and shutdown). */
+    checksDone: () => checks.idle(),
 
     /** The file behind one screenshot, for the student who sent it, their team lead, or faculty. */
     async picture(user, shotId) {

@@ -21,20 +21,59 @@ const EMPTY = {
 };
 const LATE_VIEWS = [['waiting', 'Waiting for you'], ['confirmed', 'Approved'], ['rejected', 'Sent back']];
 const LATE_EMPTY = { waiting: 'No late work to approve.', confirmed: 'No late work approved yet.', rejected: 'No late work sent back.' };
-const NO_FILTER = { q: '', topic: '', team: '', days: '', same: false };
+const NO_FILTER = { q: '', topic: '', team: '', days: '', check: '', same: false };
 const REASONS = ['The output is not in the screenshot', 'This is a different problem', 'The code is cut off', 'The screenshot is hard to read', 'Some tests fail'];
 const keyOf = (row) => `${row.problemId}-${row.userId}`;
 
-function Decide({ row, xp, faculty, late, again = false, busy, onConfirm, onBack }) {
+/** `custom` is the most XP that may be chosen, when Custom XP is on. */
+function Decide({ row, xp, custom = 0, faculty, late, again = false, busy, onConfirm, onBack }) {
+  const [amount, setAmount] = useState(String(xp));
+  const given = Number(amount);
+  const fine = !custom || (Number.isInteger(given) && given >= 1 && given <= custom);
   return (
     <>
+      {faculty && custom > 0 && (
+        <div className="cd-xp">
+          <Field label="XP to give" invalid={!fine}>
+            <input type="number" inputMode="numeric" min={1} max={custom} value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={`XP to give ${row.name} for ${row.title}`} />
+          </Field>
+          <small>{fine ? `usually ${xp}` : `1 to ${custom}`}</small>
+        </div>
+      )}
       <div className="tm-actions">
         {faculty
-          ? <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`${late ? 'Approve' : 'Confirm'} ${row.title} for ${row.name}`}><Check aria-hidden="true" />{late ? 'Approve' : 'Confirm'} +{xp} XP</button>
+          ? <button type="button" className="btn btn-primary btn-sm clay" onClick={() => onConfirm(custom ? given : undefined)} disabled={busy || !fine} aria-label={`${late ? 'Approve' : 'Confirm'} ${row.title} for ${row.name}`}><Check aria-hidden="true" />{late ? 'Approve' : 'Confirm'} +{custom ? amount : xp} XP</button>
           : <button type="button" className="btn btn-primary btn-sm clay" onClick={onConfirm} disabled={busy} aria-label={`Send ${row.title} for ${row.name} to faculty`}><Check aria-hidden="true" />Send to faculty</button>}
         {!again && <button type="button" className="btn btn-soft btn-sm" onClick={onBack} disabled={busy} aria-label={`Send back ${row.title} for ${row.name}`}><Undo2 aria-hidden="true" />Send back</button>}
       </div>
       {!faculty && <p className="ex-note">Your faculty confirms it and gives the XP.</p>}
+    </>
+  );
+}
+
+/** What the auto-check found, and the pasted code with each test, folded away until asked for. */
+function CodeRun({ row, open = false }) {
+  if (!row.code) return null;
+  return (
+    <>
+      {row.check && (
+        <div className="tm-flags">
+          <Tag kind={row.check.result === 'pass' ? 'good' : 'bad'} icon={row.check.result === 'pass' ? Check : TriangleAlert}>Auto-check: {row.check.note}</Tag>
+        </div>
+      )}
+      <details className="cd-edit cd-run" open={open}>
+        <summary>See the code{row.check ? ' and tests' : ''}</summary>
+        <pre className="cd-code-view">{row.code}</pre>
+        {row.check && (
+          <ul className="cd-runs">
+            {row.check.tests.map((test, i) => (
+              <li key={i} className={test.ok ? 'ok' : 'no'}>
+                {test.ok ? '✓' : '✗'} Input <code>{test.input || '(none)'}</code> expected <code>{test.want}</code>{test.ok ? '' : <>, got <code>{test.got || '(nothing)'}</code></>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
     </>
   );
 }
@@ -109,7 +148,10 @@ function Viewer({ row, base, place, onMove, onConfirm, onBack, onClose, children
           {row.same.length > 0 && <div className="tm-flags"><Tag kind="bad" icon={TriangleAlert}>Same file as {row.same.join(', ')}</Tag></div>}
           {children}
         </div>
-        <ProblemText row={row} />
+        <div className="cd-view-pic">
+          <ProblemText row={row} />
+          <CodeRun row={row} open />
+        </div>
       </div>
       <div className="cd-steps">
         <button type="button" className="btn btn-soft btn-sm" onClick={() => onMove(place.previous)} disabled={!place.previous}><ChevronLeft aria-hidden="true" />Previous student</button>
@@ -167,7 +209,7 @@ function Filters({ data, filter, onFilter, group, onGroup, faculty }) {
     return () => clearTimeout(timer);
   }, [q, filter, onFilter]);
 
-  const narrowed = ['topic', 'team', 'days', 'same'].filter((k) => filter[k]).length;
+  const narrowed = ['topic', 'team', 'days', 'check', 'same'].filter((k) => filter[k]).length;
   return (
     <div className="tm-box cd-filters">
       <Field label="Search"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Student name, reg ID or problem" maxLength={80} /></Field>
@@ -189,6 +231,14 @@ function Filters({ data, filter, onFilter, group, onGroup, faculty }) {
               </select>
             </Field>
           )}
+          <Field label="Auto-check">
+            <select value={filter.check} onChange={(e) => set({ check: e.target.value })}>
+              <option value="">Any</option>
+              <option value="pass">Passed</option>
+              <option value="fail">Failed</option>
+              <option value="none">Not checked</option>
+            </select>
+          </Field>
           <Field label="Sent">
             <select value={filter.days} onChange={(e) => set({ days: e.target.value })}>
               <option value="">Any time</option>
@@ -297,17 +347,17 @@ export function Review({ faculty = false, late = false, onChanged }) {
 
   const move = (key) => setViewing(key);
 
-  const post = (row, ok, reason) => (faculty
-    ? api(`/coding/problems/${row.problemId}/solves/${row.userId}`, { method: 'POST', body: { ok, reason, sentAt: row.sentAt } })
+  const post = (row, ok, reason, xp) => (faculty
+    ? api(`/coding/problems/${row.problemId}/solves/${row.userId}`, { method: 'POST', body: { ok, reason, sentAt: row.sentAt, ...(xp ? { xp } : {}) } })
     : api('/practice/team/decide', { method: 'POST', body: { ok, reason, sentAt: row.sentAt, problemId: row.problemId, userId: row.userId } }));
 
   /** Returns an error message, or nothing. `sentAt` stops a decision on pictures since replaced. `then` is the row to look at next. */
-  const decide = async (row, ok, reason, then = null) => {
+  const decide = async (row, ok, reason, then = null, xp = undefined) => {
     setError('');
     setBusy(true);
     try {
-      await post(row, ok, reason);
-      toast(!ok ? 'Sent back' : faculty ? `${late ? 'Approved' : 'Confirmed'}: +${data.xpEach} XP for ${row.name}` : 'Sent to your faculty');
+      await post(row, ok, reason, xp);
+      toast(!ok ? 'Sent back' : faculty ? `${late ? 'Approved' : 'Confirmed'}: +${xp ?? data.xpEach} XP for ${row.name}` : 'Sent to your faculty');
       setViewing(then);
       setReturning(null);
       again();
@@ -319,8 +369,8 @@ export function Review({ faculty = false, late = false, onChanged }) {
       return err.message;
     }
   };
-  const confirm = async (row, then = null) => {
-    const problemText = await decide(row, true, undefined, then);
+  const confirm = async (row, then = null, xp = undefined) => {
+    const problemText = await decide(row, true, undefined, then, xp);
     if (problemText) {
       setViewing(null);
       setError(problemText);
@@ -373,8 +423,8 @@ export function Review({ faculty = false, late = false, onChanged }) {
   const open = view === 'waiting' || (faculty && view === 'leads') || (late && view === 'rejected');
   const bulk = open && view !== 'rejected';
   const decisions = (row, fromViewer = false) => (
-    <Decide row={row} xp={data.xpEach} faculty={faculty} late={late} again={view === 'rejected'} busy={busy}
-      onConfirm={() => confirm(row, fromViewer ? nextAfter(row) : null)}
+    <Decide key={`${keyOf(row)}-${row.sentAt}`} row={row} xp={data.xpEach} custom={data.customXp ? data.xpMax : 0} faculty={faculty} late={late} again={view === 'rejected'} busy={busy}
+      onConfirm={(xp) => confirm(row, fromViewer ? nextAfter(row) : null, xp)}
       onBack={() => { setViewing(null); setReturning({ row, then: fromViewer ? nextAfter(row) : null }); }} />
   );
 
@@ -399,7 +449,7 @@ export function Review({ faculty = false, late = false, onChanged }) {
         {(view === 'confirmed' || view === 'rejected') && (
           <small>
             {view === 'confirmed' ? 'Confirmed' : 'Sent back'}
-            {row.decidedBy ? ` by ${row.decidedBy}${row.decidedByLead ? ' (lead)' : ''}` : ''}
+            {row.decidedBy ? ` by ${row.decidedBy}${row.decidedByLead ? ' (lead)' : ''}` : row.byCheck ? ' by the auto-check' : ''}
             {row.decidedAt ? `, ${when(row.decidedAt)}` : ''}
           </small>
         )}
@@ -409,6 +459,7 @@ export function Review({ faculty = false, late = false, onChanged }) {
       {view === 'rejected' && row.reason && <p className="cd-note">Reason: {row.reason}</p>}
       {row.proofUrl && <a className="cd-proof" href={row.proofUrl} target="_blank" rel="noopener noreferrer">{row.proofUrl.replace(/^https?:\/\//, '')}</a>}
       {row.same.length > 0 && <div className="tm-flags"><Tag kind="bad" icon={TriangleAlert}>Same file as {row.same.join(', ')}</Tag></div>}
+      <CodeRun row={row} />
       {open && decisions(row)}
       {extendable && (
         <button type="button" className="btn btn-soft btn-sm self-start" onClick={() => setExtending([row])} aria-label={`Extend the deadline for ${row.name}, ${row.title}`}>
@@ -469,6 +520,14 @@ export function Review({ faculty = false, late = false, onChanged }) {
           </label>
           <button type="button" className="btn btn-primary btn-sm clay" disabled={!tickedRows.length} onClick={() => setExtending(tickedRows)}>
             <CalendarClock aria-hidden="true" />Extend deadline for {tickedRows.length} ticked
+          </button>
+        </div>
+      )}
+      {!groups && !empty && bulk && filter.check === 'pass' && !loading && order.some((row) => !row.same.length) && (
+        <div className="tm-box cd-extend">
+          <span className="ex-note">These passed every test. Any with the same file as someone else are left for you to look at.</span>
+          <button type="button" className="btn btn-primary btn-sm clay" disabled={busy} onClick={() => confirmAll(order)}>
+            <Check aria-hidden="true" />{faculty ? `${late ? 'Approve' : 'Confirm'} these ${order.filter((row) => !row.same.length).length}` : `Send these ${order.filter((row) => !row.same.length).length} to faculty`}
           </button>
         </div>
       )}

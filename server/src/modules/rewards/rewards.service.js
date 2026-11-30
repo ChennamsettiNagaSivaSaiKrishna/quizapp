@@ -4,6 +4,7 @@ import { fromJson, paging, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { statusOf } from '../attempts/clock.js';
 import { sectionLabel } from '../classes/placement.js';
+import { xpOptions } from '../quizzes/options.js';
 import { addDays, badgeCounts, BADGES, dayOf, levelOf, MAX_SHOWN, rankTeams, streaks, tierFor, TIERS, TOPPER_TAKERS } from './rules.js';
 
 export const PAGE_SIZE = 20;
@@ -11,6 +12,7 @@ const EXPORT_MAX = 5000;
 const HEAT_DAYS = 52 * 7;
 
 const searchOf = (value) => (typeof value === 'string' ? value.trim().slice(0, 60) : '');
+const notFound = () => new HttpError(404, 'not_found', 'Student not found');
 
 export function rewardsService({ config, db, model, exams, attempts }) {
   // One write per student per day, however often the app asks who they are.
@@ -105,6 +107,8 @@ export function rewardsService({ config, db, model, exams, attempts }) {
         // Only the days with something on them; `hits` is 1 for a visit plus 1 for each quiz finished.
         activity: { from, today: now, days: rows.filter((row) => row.day >= from).map((row) => [row.day, row.hits]) },
         badges: list,
+        // XP faculty gave or took by hand, with their reason.
+        grants: await model.grants(user.id, 5),
         maxShown: MAX_SHOWN,
         tiers: TIERS,
       };
@@ -156,7 +160,7 @@ export function rewardsService({ config, db, model, exams, attempts }) {
       const { page, offset } = paging(query, { size: PAGE_SIZE, max: PAGE_SIZE });
       const { rows, total } = among ? await model.ranking({ ...among, limit: PAGE_SIZE, offset }) : { rows: [], total: 0 };
       const shown = await shownFor([...rows.map((row) => row.id), user.id]);
-      const shape = (row, place, points) => ({ rank: place, xp: points, level: levelOf(points).level, ...seenBy(user.id, row, shown) });
+      const shape = (row, place, points) => ({ rank: place, xp: points, level: levelOf(points).level, solved: row.solved ?? 0, ...seenBy(user.id, row, shown) });
       return {
         scope,
         year: me.year,
@@ -179,13 +183,68 @@ export function rewardsService({ config, db, model, exams, attempts }) {
       const shown = await shownFor(rows.map((row) => row.id));
       return {
         items: rows.map((row) => ({
-          id: row.id, rank: row.place, regId: row.regId, name: row.name, year: row.year, section: row.section ?? null, xp: row.xp, level: levelOf(row.xp).level,
+          id: row.id, rank: row.place, regId: row.regId, name: row.name, year: row.year, section: row.section ?? null, xp: row.xp, level: levelOf(row.xp).level, solved: row.solved,
           avatar: fromJson(row.avatar) ?? null, badges: shown.get(row.id) ?? [], anonymous: row.anonymous,
         })),
         total,
         page: all ? 1 : page,
         limit: all ? EXPORT_MAX : PAGE_SIZE,
       };
+    },
+
+    /** Faculty: every team, best average XP for each member first, narrowed like the student ranking. */
+    async teamStandings(query) {
+      const teams = await model.allTeams({ year: v.year(query?.year), sectionId: v.optionalId(query?.section, 'Section'), search: searchOf(query?.search) });
+      return {
+        items: rankTeams(teams).map((team) => ({
+          id: team.id, rank: team.rank, name: team.name, section: team.year ? sectionLabel(team.year, team.section) : null,
+          members: team.members, total: team.total, average: Math.round(team.total / team.members), solved: team.solved,
+        })),
+      };
+    },
+
+    /** Faculty: one student in full. */
+    async profile(userId) {
+      const me = await model.person(userId);
+      if (!me || me.role !== 'student') throw notFound();
+      await exams.settle(userId);
+      const [xp, rows, topics, last, finished, grants, options] = await Promise.all([
+        model.xp(userId), model.days(userId), model.codingByTopic(userId), model.lastSolved(userId), model.finished(userId), model.grants(userId), xpOptions(db),
+      ]);
+      const now = today();
+      const from = addDays(now, -(HEAT_DAYS - 1));
+      const place = async (scope) => (scope && xp ? model.place(xp, scope) : null);
+      const marks = finished.filter((a) => Number(a.total) > 0).map((a) => Number(a.score) / Number(a.total));
+      return {
+        id: me.id, name: me.name, regId: me.regId, year: me.year, section: me.sectionId ? sectionLabel(me.sectionYear, me.section) : null,
+        team: me.team ?? null, avatar: fromJson(me.avatar) ?? null, anonymous: me.anonymous,
+        xp, ...levelOf(xp),
+        rank: { section: await place(me.sectionId ? { sectionId: me.sectionId } : null), year: await place(me.year ? { year: me.year } : null) },
+        streak: streaks(rows.map((row) => row.day), now),
+        activity: { from, today: now, days: rows.filter((row) => row.day >= from).map((row) => [row.day, row.hits]) },
+        coding: { solved: me.solved, topics, last },
+        quizzes: {
+          taken: new Set(finished.map((a) => a.quizId)).size,
+          average: marks.length ? Math.round((marks.reduce((a, b) => a + b, 0) / marks.length) * 100) : null,
+          best: marks.length ? Math.round(Math.max(...marks) * 100) : null,
+        },
+        grants,
+        customXp: options.customXp,
+        xpMax: options.xpMax,
+      };
+    },
+
+    /** Faculty give or take XP by hand, only while Custom XP is on, never more than the limit at once. */
+    async grant(by, userId, body) {
+      const options = await xpOptions(db);
+      if (!options.customXp) throw new HttpError(403, 'forbidden', 'Custom XP is off in Settings');
+      const xp = Number(body?.xp);
+      if (!Number.isInteger(xp) || xp === 0 || Math.abs(xp) > options.xpMax) throw v.bad(`Give or take from 1 to ${options.xpMax} XP`);
+      const reason = v.text(body?.reason, 'Reason', { max: 200 });
+      const me = await model.person(userId);
+      if (!me || me.role !== 'student') throw notFound();
+      await withTransaction(db, (connection) => model.grant(connection, { userId, xp, reason, by: by.id, now: new Date() }));
+      return { xp: await model.xp(userId), grants: await model.grants(userId) };
     },
 
     /** One quiz's ranking, once it has closed, if the faculty allowed it. */

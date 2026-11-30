@@ -287,13 +287,63 @@ describe('team leaderboard', () => {
     assert.deepEqual((await teams('STU001', '?year=3&section=3&sectionId=3&scope=year')).items.map((t) => t.name), ['Banyan', 'Kestrel', 'Orbit']);
   });
 
+  test('faculty see every team, narrowed by year, section or name, with problems solved', async () => {
+    const all = async (query = '') => (await faculty.get(`/api/leaderboard/teams${query}`)).body.items;
+    await db.execute("INSERT INTO coding_awards (user_id, problem_key, xp, awarded_at) VALUES (?, 'x:1', 15, UTC_TIMESTAMP()), (?, 'x:2', 15, UTC_TIMESTAMP())", [ids.STU002, ids.STU002]);
+    assert.deepEqual((await all()).map((t) => [t.rank, t.name, t.average, t.solved]), [[1, 'Cedar', 999, 0], [2, 'Banyan', 500, 0], [3, 'Kestrel', 250, 0], [4, 'Orbit', 200, 2]]);
+    assert.deepEqual((await all('?year=3')).map((t) => t.name), ['Cedar']);
+    assert.deepEqual((await all('?search=orb')).map((t) => [t.name, t.members, t.total]), [['Orbit', 2, 400]]);
+    assert.equal((await faculty.get('/api/leaderboard/teams?section=x')).status, 400);
+    const row = (await board('STU001')).items.find((item) => item.name && item.regId === 'STU002');
+    assert.equal(row?.solved ?? (await board('STU002')).me.solved, 2, 'problems solved on the student ranking');
+    assert.equal((await faculty.get('/api/leaderboard?search=STU002')).body.items[0].solved, 2);
+    await db.execute("DELETE FROM coding_awards WHERE problem_key IN ('x:1', 'x:2')");
+  });
+
   test('a switched-off member no longer counts, and only students may ask', async () => {
     await db.execute('UPDATE users SET active = 0 WHERE id = ?', [ids.STU005]);
     assert.deepEqual((await teams('STU001', '?scope=year')).items[0], { rank: 1, name: 'Banyan', section: (await teams('STU004')).section, members: 1, total: 900, average: 900, mine: false });
-    assert.equal((await faculty.get('/api/leaderboard/teams')).status, 403);
     assert.equal((await request(app).get('/api/leaderboard/teams')).status, 401);
     await db.execute('UPDATE users SET section_id = NULL, year = NULL WHERE id = ?', [ids.STU006]);
     const nowhere = await teams('STU006');
     assert.deepEqual([nowhere.scope, nowhere.items], [null, []]);
+  });
+});
+
+describe('a student\u2019s profile for faculty, and XP given by hand', () => {
+  const profile = (id) => faculty.get(`/api/leaderboard/students/${id}`);
+  const grant = (id, body, agent = faculty) => post(agent, `/api/leaderboard/students/${id}/xp`, body);
+  const settings = (body) => faculty.put('/api/settings').set('X-Quiz-App', '1').send(body);
+
+  test('only faculty can open it, and it holds the whole picture', async () => {
+    assert.equal((await agents.STU001.get(`/api/leaderboard/students/${ids.STU002}`)).status, 403);
+    assert.equal((await profile(999999)).status, 404);
+    const facultyId = (await db.query("SELECT id FROM users WHERE role = 'faculty' LIMIT 1"))[0][0].id;
+    assert.equal((await profile(facultyId)).status, 404, 'faculty have no profile here');
+    const data = (await profile(ids.STU002)).body;
+    assert.equal(data.regId, 'STU002');
+    assert.deepEqual(Object.keys(data.streak), ['current', 'best']);
+    assert.ok(Array.isArray(data.activity.days) && Array.isArray(data.coding.topics) && Array.isArray(data.grants));
+    assert.equal(typeof data.quizzes.taken, 'number');
+    assert.equal(data.customXp, false);
+  });
+
+  test('XP is given or taken only while Custom XP is on, within the limit, never below zero', async () => {
+    const xp = async () => Number((await db.query('SELECT COALESCE(MAX(xp), 0) AS xp FROM user_xp WHERE user_id = ?', [ids.STU003]))[0][0].xp);
+    assert.equal((await grant(ids.STU003, { xp: 10, reason: 'Good work' })).status, 403, 'off by default');
+    assert.equal((await settings({ customXp: true, xpMax: 50 })).status, 200);
+    for (const body of [{ xp: 0, reason: 'x' }, { xp: 51, reason: 'x' }, { xp: 2.5, reason: 'x' }, { xp: 5 }, { xp: 5, reason: '' }]) {
+      assert.equal((await grant(ids.STU003, body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await grant(ids.STU003, { xp: 5, reason: 'x' }, agents.STU001)).status, 403);
+    const before = await xp();
+    const given = await grant(ids.STU003, { xp: 20, reason: 'Helped the team debug' });
+    assert.deepEqual([given.status, given.body.xp, given.body.grants[0].xp, given.body.grants[0].reason], [200, before + 20, 20, 'Helped the team debug']);
+    await grant(ids.STU003, { xp: -50, reason: 'Copied' });
+    await grant(ids.STU003, { xp: -50, reason: 'Copied again' });
+    assert.equal(await xp(), Math.max(0, before + 20 - 100), 'never below zero');
+    assert.deepEqual((await achievements('STU003')).grants.map((g) => g.xp), [-50, -50, 20], 'the student sees them');
+    assert.equal((await profile(ids.STU003)).body.grants.length, 3);
+    await settings({ customXp: false });
   });
 });

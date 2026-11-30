@@ -1,5 +1,5 @@
 // SQL for screenshot proof: what a student sent, who looked at it, and the pictures' rows.
-import { marks } from '../../lib/sql.js';
+import { fromJson, marks } from '../../lib/sql.js';
 import { WITH_LEAD } from './stage.js';
 
 const LIVE_STUDENT = "u.role = 'student' AND u.deleted_at IS NULL AND u.active = 1";
@@ -81,6 +81,9 @@ function narrow(filter, params) {
     params.push(filter.since);
   }
   if (filter.same) sql += ` AND ${SAME_FILE}`;
+  if (filter.check === 'pass') sql += " AND s.check_result = 'pass'";
+  else if (filter.check === 'fail') sql += " AND s.check_result IN ('fail', 'error')";
+  else if (filter.check === 'none') sql += ' AND s.check_result IS NULL';
   return sql;
 }
 
@@ -112,13 +115,49 @@ export function proofModel(db) {
       return row ?? null;
     },
 
-    async send(connection, problemId, userId, { url, note, late }, now) {
+    async send(connection, problemId, userId, { url, note, late, code = null }, now) {
       await connection.execute(
-        `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at, late) VALUES (?, ?, 'waiting', ?, ?, ?, ?)
+        `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at, late, code) VALUES (?, ?, 'waiting', ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = ?, note = ?, sent_at = ?, late = ?, reason = NULL, solved_at = NULL,
-                                 decided_by = NULL, decided_at = NULL, faculty_only = 0, lead_checked_by = NULL, lead_checked_at = NULL`,
-        [problemId, userId, url, note, now, late ? 1 : 0, url, note, now, late ? 1 : 0],
+                                 decided_by = NULL, decided_at = NULL, faculty_only = 0, lead_checked_by = NULL, lead_checked_at = NULL,
+                                 code = ?, check_result = NULL, check_note = NULL, check_detail = NULL`,
+        [problemId, userId, url, note, now, late ? 1 : 0, code, url, note, now, late ? 1 : 0, code],
       );
+    },
+
+    /* ---------- The auto-check ---------- */
+    async codeOf(problemId, userId, sentAt) {
+      const [[row]] = await db.execute('SELECT code FROM coding_solves WHERE problem_id = ? AND user_id = ? AND sent_at = ?', [problemId, userId, sentAt]);
+      return row?.code ?? null;
+    },
+
+    /** An earlier check of this very code on these very tests, so it is not run twice. */
+    async sameCode(problemId, code, key) {
+      const [rows] = await db.execute(
+        `SELECT check_result AS result, check_note AS note, check_detail AS detail FROM coding_solves
+          WHERE problem_id = ? AND code = ? AND check_result IS NOT NULL LIMIT 20`,
+        [problemId, code],
+      );
+      const hit = rows.map((row) => ({ ...row, detail: fromJson(row.detail) })).find((row) => row.detail?.key === key);
+      return hit ? { result: hit.result, note: hit.note, detail: hit.detail.tests } : null;
+    },
+
+    /** Kept only while it is still the same sending. */
+    async saveCheck(problemId, userId, sentAt, { result, note, detail, key }) {
+      await db.execute(
+        'UPDATE coding_solves SET check_result = ?, check_note = ?, check_detail = ? WHERE problem_id = ? AND user_id = ? AND sent_at = ?',
+        [result, note, JSON.stringify({ key, tests: detail }), problemId, userId, sentAt],
+      );
+    },
+
+    /** Confirmed by a passed check: only work with faculty, on time, still as it was sent. */
+    async autoConfirm(connection, { problemId, userId, sentAt, now }) {
+      const [result] = await connection.execute(
+        `UPDATE coding_solves s SET s.status = 'solved', s.solved_at = ?, s.decided_by = NULL, s.decided_at = ?, s.reason = NULL
+          WHERE s.problem_id = ? AND s.user_id = ? AND s.sent_at = ? AND ${WAITING} AND s.late = 0 AND NOT ${WITH_LEAD}`,
+        [now, now, problemId, userId, sentAt],
+      );
+      return result.affectedRows > 0;
     },
 
     /** Replaces a solve's pictures and returns the files no longer used. */
@@ -179,7 +218,7 @@ export function proofModel(db) {
       const scope = only(userIds, params) + narrow(filter, params);
       const [rows] = await db.execute(
         `SELECT s.problem_id AS problemId, s.user_id AS userId, s.status, s.late, s.proof_url AS proofUrl, s.note, s.reason,
-                p.description, p.topic_id AS topicId, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic,
+                p.description, p.topic_id AS topicId, s.code, s.check_result AS checkResult, s.check_note AS checkNote, s.check_detail AS checkDetail, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic,
                 (SELECT DATE_FORMAT(a.due_on, '%Y-%m-%d') FROM coding_assignments a WHERE a.problem_id = s.problem_id AND a.user_id = s.user_id) AS due,
                 s.sent_at AS sentAt, s.decided_at AS decidedAt, s.faculty_only AS facultyOnly,
                 d.name AS decidedBy, d.role AS decidedByRole, c.name AS checkedBy, s.lead_checked_at AS checkedAt,

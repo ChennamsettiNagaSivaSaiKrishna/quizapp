@@ -4,7 +4,7 @@ import { withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { defaultsFor, photoSettings, proctorSite, readCustom } from '../proctoring/config.js';
 import { proctoringModel } from '../proctoring/proctoring.model.js';
-import { examOptions, forcePasswordChange, quizOptions } from '../quizzes/options.js';
+import { examOptions, forcePasswordChange, quizOptions, xpOptions } from '../quizzes/options.js';
 import { PROCTOR_MODES, QUESTION_TYPES } from '../quizzes/rules.js';
 
 const RULE_MODES = ['warnings', 'full'];
@@ -34,14 +34,18 @@ const FIELDS = {
   pingSec: ['ping_sec', (value) => whole(value, 'Check-in every (seconds)', 2, 5)],
   awayLimitSec: ['away_limit_sec', (value) => whole(value, 'Away limit (seconds)', 5, 600)],
   forcePasswordChange: ['force_password_change', (value) => v.bool(value, 'Force a password change')],
+  customXp: ['custom_xp', (value) => v.bool(value, 'Custom XP')],
+  xpMax: ['xp_max', (value) => whole(value, 'Most XP at once', 1, 1000)],
+  autoCheck: ['auto_check', (value) => v.bool(value, 'Auto-check')],
+  autoXp: ['auto_xp', (value) => v.bool(value, 'Give XP when the auto-check passes')],
 };
 
 export function settingsService(db) {
   const saved = proctoringModel(db);
 
   async function read() {
-    const [quiz, site, photos, exam, force, used] = await Promise.all([
-      quizOptions(db), proctorSite(db), photoSettings(db), examOptions(db), forcePasswordChange(db), saved.storedBytes(),
+    const [quiz, site, photos, exam, force, used, xp] = await Promise.all([
+      quizOptions(db), proctorSite(db), photoSettings(db), examOptions(db), forcePasswordChange(db), saved.storedBytes(), xpOptions(db),
     ]);
     return {
       questionTypes: quiz.questionTypes,
@@ -58,6 +62,7 @@ export function settingsService(db) {
       pingSec: exam.pingSec,
       awayLimitSec: exam.awayLimitSec,
       forcePasswordChange: force,
+      ...xp,
     };
   }
 
