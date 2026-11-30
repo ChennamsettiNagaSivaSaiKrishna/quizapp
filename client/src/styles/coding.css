@@ -7,6 +7,7 @@
 .cd-mine > .tm-flags, .cd-mine > .tm-actions { flex: 0 1 auto }
 .cd-mine a.btn { text-decoration: none }
 .tm-flags .tm-tag { white-space: normal }
+.tm-flags .cd-flag-note { flex-basis: 100%; margin: 0; overflow-wrap: anywhere }
 
 .cd-proof { display: block; font-size: 12px; overflow-wrap: anywhere }
 .cd-decide { flex: none }

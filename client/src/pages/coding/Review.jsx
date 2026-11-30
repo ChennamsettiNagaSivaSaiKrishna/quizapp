@@ -1,7 +1,7 @@
 // The Screenshots tab, for faculty (everyone) and team leads (their own team), and faculty's Late work
 // tab. Faculty confirm and give the XP; a lead only looks first at problems a lead assigned. The server
 // decides who may do what; the filters narrow the lists on the server too.
-import { CalendarClock, Check, ChevronLeft, ChevronRight, ExternalLink, ImageOff, Send, TriangleAlert, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, IdCard, ImageOff, LoaderCircle, ScanText, Send, TriangleAlert, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API, api } from '../../api/client.js';
 import { Sheet, SheetActions } from '../../components/Sheet.jsx';
@@ -10,7 +10,9 @@ import { when } from '../quizzes/format.js';
 import { shortDay, Tag } from '../teams/parts.jsx';
 import { ExtendSheet } from './ExtendSheet.jsx';
 import { GROUPS, groupTitle, reviewQuery } from './groups.js';
+import { readPictures } from './ocr.js';
 import { ProblemSheet } from './ProblemSheets.jsx';
+import { compareShot } from './screenCheck.js';
 import { TopicFold } from './TopicFold.jsx';
 
 const FACULTY_VIEWS = [['waiting', 'Waiting for you'], ['leads', 'With team leads'], ['confirmed', 'Confirmed'], ['rejected', 'Sent back']];
@@ -21,9 +23,11 @@ const EMPTY = {
 };
 const LATE_VIEWS = [['waiting', 'Waiting for you'], ['confirmed', 'Approved'], ['rejected', 'Sent back']];
 const LATE_EMPTY = { waiting: 'No late work to approve.', confirmed: 'No late work approved yet.', rejected: 'No late work sent back.' };
-const NO_FILTER = { q: '', topic: '', team: '', days: '', check: '', same: false };
+const NO_FILTER = { q: '', topic: '', team: '', days: '', check: '', copy: '', same: false };
 const REASONS = ['The output is not in the screenshot', 'This is a different problem', 'The code is cut off', 'The screenshot is hard to read', 'Some tests fail'];
 const keyOf = (row) => `${row.problemId}-${row.userId}`;
+// Sent the same file or the same code as someone else: never confirmed in bulk.
+const copied = (row) => row.same.length > 0 || (row.sameCode?.length ?? 0) > 0;
 
 /** `custom` is the most XP that may be chosen, when Custom XP is on. */
 function Decide({ row, xp, custom = 0, faculty, late, again = false, busy, onConfirm, onBack }) {
@@ -51,15 +55,49 @@ function Decide({ row, xp, custom = 0, faculty, late, again = false, busy, onCon
   );
 }
 
-/** What the auto-check found, and the pasted code with each test, folded away until asked for. */
-function CodeRun({ row, open = false }) {
-  if (!row.code) return null;
+/** What this browser reads in the screenshots, against the pasted code and the student's roll number. */
+function ShotCheck({ row, pictures }) {
+  const [found, setFound] = useState(null);
+  const shots = row.shots.join(' ');
+  useEffect(() => {
+    let live = true;
+    setFound(null);
+    readPictures(shots.split(' ').map((id) => `${pictures}/${id}`))
+      .then((text) => live && setFound(compareShot(text, row.code, row.regId)), () => live && setFound({ code: 'unread' }));
+    return () => { live = false; };
+  }, [shots, pictures, row.code, row.regId]);
+
+  if (!found) return <Tag icon={LoaderCircle}>Reading the screenshot…</Tag>;
+  if (found.code === 'unread') return <Tag icon={ScanText}>Couldn’t read the screenshot</Tag>;
   return (
     <>
-      {row.check && (
-        <div className="tm-flags">
-          <Tag kind={row.check.result === 'pass' ? 'good' : 'bad'} icon={row.check.result === 'pass' ? Check : TriangleAlert}>Auto-check: {row.check.note}</Tag>
-        </div>
+      {found.roll === 'other' && <Tag kind="bad" icon={IdCard}>Screenshot shows {found.other}, not {row.regId}</Tag>}
+      {found.roll === 'none' && <Tag kind="warn" icon={IdCard}>Roll number not in the screenshot</Tag>}
+      {found.roll === 'ok' && <Tag kind="good" icon={IdCard}>Roll number matches</Tag>}
+      {found.code === 'mismatch' && <Tag kind="warn" icon={TriangleAlert}>Screenshot doesn’t match the code</Tag>}
+      {found.code === 'match' && <Tag kind="good" icon={ScanText}>Screenshot matches the code</Tag>}
+      {found.missing.length > 0 && <p className="ex-note cd-flag-note">Not in the screenshot: {found.missing.join(', ')}</p>}
+    </>
+  );
+}
+
+/**
+ * What the auto-check found, who else sent the same code, what the screenshots show (when `pictures`, the
+ * address of the pictures, is given: faculty only), and the pasted code with each test, folded away.
+ */
+function CodeRun({ row, open = false, pictures = null }) {
+  if (!row.code) return null;
+  const copies = row.sameCode ?? [];
+  const reading = Boolean(pictures) && row.shots.length > 0;
+  return (
+    <>
+      {(row.check || copies.length > 0 || reading) && <div className="tm-flags">
+        {row.check && <Tag kind={row.check.result === 'pass' ? 'good' : 'bad'} icon={row.check.result === 'pass' ? Check : TriangleAlert}>Auto-check: {row.check.note}</Tag>}
+        {copies.length > 0 && <Tag kind="warn" icon={Copy}>Same code as {plural(copies.length, 'other')}</Tag>}
+        {reading && <ShotCheck row={row} pictures={pictures} />}
+      </div>}
+      {copies.length > 0 && (
+        <p className="ex-note">{copies.slice(0, 5).map((c) => `${c.name}${c.regId ? ` · ${c.regId}` : ''} (sent ${when(c.sentAt)})`).join(', ')}{copies.length > 5 ? ` and ${copies.length - 5} more` : ''}</p>
       )}
       <details className="cd-edit cd-run" open={open}>
         <summary>See the code{row.check ? ' and tests' : ''}</summary>
@@ -91,7 +129,7 @@ function ProblemText({ row }) {
 }
 
 /** One student's screenshots beside the problem. ← → move between students; C confirms and B sends back. */
-function Viewer({ row, base, place, onMove, onConfirm, onBack, onClose, children }) {
+function Viewer({ row, base, read = false, place, onMove, onConfirm, onBack, onClose, children }) {
   const [at, setAt] = useState(0);
   const [zoom, setZoom] = useState(false);
   const shot = Math.min(at, row.shots.length - 1);
@@ -150,7 +188,7 @@ function Viewer({ row, base, place, onMove, onConfirm, onBack, onClose, children
         </div>
         <div className="cd-view-pic">
           <ProblemText row={row} />
-          <CodeRun row={row} open />
+          <CodeRun row={row} open pictures={read ? base : null} />
         </div>
       </div>
       <div className="cd-steps">
@@ -209,7 +247,7 @@ function Filters({ data, filter, onFilter, group, onGroup, faculty }) {
     return () => clearTimeout(timer);
   }, [q, filter, onFilter]);
 
-  const narrowed = ['topic', 'team', 'days', 'check', 'same'].filter((k) => filter[k]).length;
+  const narrowed = ['topic', 'team', 'days', 'check', 'copy', 'same'].filter((k) => filter[k]).length;
   return (
     <div className="tm-box cd-filters">
       <Field label="Search"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Student name, reg ID or problem" maxLength={80} /></Field>
@@ -237,6 +275,13 @@ function Filters({ data, filter, onFilter, group, onGroup, faculty }) {
               <option value="pass">Passed</option>
               <option value="fail">Failed</option>
               <option value="none">Not checked</option>
+            </select>
+          </Field>
+          <Field label="Copy check">
+            <select value={filter.copy} onChange={(e) => set({ copy: e.target.value })}>
+              <option value="">Any</option>
+              <option value="same">Same code as others</option>
+              <option value="own">Code is their own</option>
             </select>
           </Field>
           <Field label="Sent">
@@ -376,9 +421,9 @@ export function Review({ faculty = false, late = false, onChanged }) {
       setError(problemText);
     }
   };
-  /** Confirms (or, for a lead, passes on) a whole group, leaving any with a copied file to be looked at. */
+  /** Confirms (or, for a lead, passes on) a whole group, leaving any with a copied file or code to be looked at. */
   const confirmAll = async (rows) => {
-    const clean = rows.filter((row) => !row.same.length);
+    const clean = rows.filter((row) => !copied(row));
     const verb = faculty ? (late ? 'Approve' : 'Confirm') : 'Send to faculty';
     if (!window.confirm(`${verb}: ${plural(clean.length, 'student')}${faculty ? `, +${data.xpEach} XP each` : ''}?`)) return;
     setError('');
@@ -459,7 +504,7 @@ export function Review({ faculty = false, late = false, onChanged }) {
       {view === 'rejected' && row.reason && <p className="cd-note">Reason: {row.reason}</p>}
       {row.proofUrl && <a className="cd-proof" href={row.proofUrl} target="_blank" rel="noopener noreferrer">{row.proofUrl.replace(/^https?:\/\//, '')}</a>}
       {row.same.length > 0 && <div className="tm-flags"><Tag kind="bad" icon={TriangleAlert}>Same file as {row.same.join(', ')}</Tag></div>}
-      <CodeRun row={row} />
+      <CodeRun row={row} pictures={faculty ? pictures : null} />
       {open && decisions(row)}
       {extendable && (
         <button type="button" className="btn btn-soft btn-sm self-start" onClick={() => setExtending([row])} aria-label={`Extend the deadline for ${row.name}, ${row.title}`}>
@@ -474,7 +519,7 @@ export function Review({ faculty = false, late = false, onChanged }) {
 
   /** The open group's buttons: its problem, and deciding the page you can see. */
   const groupActions = (g) => {
-    const clean = loading ? 0 : order.filter((row) => !row.same.length).length;
+    const clean = loading ? 0 : order.filter((row) => !copied(row)).length;
     return (
       <div className="tm-actions">
         {faculty && group === 'problem' && (
@@ -523,11 +568,11 @@ export function Review({ faculty = false, late = false, onChanged }) {
           </button>
         </div>
       )}
-      {!groups && !empty && bulk && filter.check === 'pass' && !loading && order.some((row) => !row.same.length) && (
+      {!groups && !empty && bulk && filter.check === 'pass' && !loading && order.some((row) => !copied(row)) && (
         <div className="tm-box cd-extend">
-          <span className="ex-note">These passed every test. Any with the same file as someone else are left for you to look at.</span>
+          <span className="ex-note">These passed every test. Any with the same file or code as someone else are left for you to look at.</span>
           <button type="button" className="btn btn-primary btn-sm clay" disabled={busy} onClick={() => confirmAll(order)}>
-            <Check aria-hidden="true" />{faculty ? `${late ? 'Approve' : 'Confirm'} these ${order.filter((row) => !row.same.length).length}` : `Send these ${order.filter((row) => !row.same.length).length} to faculty`}
+            <Check aria-hidden="true" />{faculty ? `${late ? 'Approve' : 'Confirm'} these ${order.filter((row) => !copied(row)).length}` : `Send these ${order.filter((row) => !copied(row)).length} to faculty`}
           </button>
         </div>
       )}
@@ -543,7 +588,7 @@ export function Review({ faculty = false, late = false, onChanged }) {
         </div>
       )}
       {viewRow && (
-        <Viewer row={viewRow} base={pictures} place={{ at: at + 1, of: order.length, previous: neighbour(at - 1), next: neighbour(at + 1) }}
+        <Viewer row={viewRow} base={pictures} read={faculty} place={{ at: at + 1, of: order.length, previous: neighbour(at - 1), next: neighbour(at + 1) }}
           onMove={move} onClose={() => setViewing(null)}
           onConfirm={open && !busy ? () => confirm(viewRow, nextAfter(viewRow)) : null}
           onBack={open && !busy && view !== 'rejected' ? () => { setViewing(null); setReturning({ row: viewRow, then: nextAfter(viewRow) }); } : null}>

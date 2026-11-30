@@ -44,6 +44,8 @@ function only(userIds, params, column = 's.user_id') {
 const SAME_FILE = `EXISTS (SELECT 1 FROM coding_shots h JOIN coding_shots o ON o.user_id <> h.user_id
     AND (o.file_hash IN (h.file_hash, h.source_hash) OR o.source_hash IN (h.file_hash, h.source_hash))
   WHERE h.problem_id = s.problem_id AND h.user_id = s.user_id)`;
+// Someone else sent the same code (by its fingerprint) for this problem.
+const SAME_CODE = 'EXISTS (SELECT 1 FROM coding_solves o WHERE o.problem_id = s.problem_id AND o.code_key = s.code_key AND o.user_id <> s.user_id)';
 const PROBLEM_WHERE = (test) => `EXISTS (SELECT 1 FROM coding_problems fp WHERE fp.id = s.problem_id AND ${test})`;
 
 /**
@@ -84,6 +86,8 @@ function narrow(filter, params) {
   if (filter.check === 'pass') sql += " AND s.check_result = 'pass'";
   else if (filter.check === 'fail') sql += " AND s.check_result IN ('fail', 'error')";
   else if (filter.check === 'none') sql += ' AND s.check_result IS NULL';
+  if (filter.copy === 'same') sql += ` AND s.code_key IS NOT NULL AND ${SAME_CODE}`;
+  else if (filter.copy === 'own') sql += ` AND s.code_key IS NOT NULL AND NOT ${SAME_CODE}`;
   return sql;
 }
 
@@ -115,13 +119,13 @@ export function proofModel(db) {
       return row ?? null;
     },
 
-    async send(connection, problemId, userId, { url, note, late, code = null }, now) {
+    async send(connection, problemId, userId, { url, note, late, code = null, codeKey = null }, now) {
       await connection.execute(
-        `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at, late, code) VALUES (?, ?, 'waiting', ?, ?, ?, ?, ?)
+        `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at, late, code, code_key) VALUES (?, ?, 'waiting', ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = ?, note = ?, sent_at = ?, late = ?, reason = NULL, solved_at = NULL,
                                  decided_by = NULL, decided_at = NULL, faculty_only = 0, lead_checked_by = NULL, lead_checked_at = NULL,
-                                 code = ?, check_result = NULL, check_note = NULL, check_detail = NULL`,
-        [problemId, userId, url, note, now, late ? 1 : 0, code, url, note, now, late ? 1 : 0, code],
+                                 code = ?, code_key = ?, check_result = NULL, check_note = NULL, check_detail = NULL`,
+        [problemId, userId, url, note, now, late ? 1 : 0, code, codeKey, url, note, now, late ? 1 : 0, code, codeKey],
       );
     },
 
@@ -212,13 +216,35 @@ export function proofModel(db) {
       return rows;
     },
 
+    /** Whether someone else sent this student's code for this problem. */
+    async copiedCode(problemId, userId) {
+      const [[row]] = await db.execute(
+        `SELECT 1 AS yes FROM coding_solves s WHERE s.problem_id = ? AND s.user_id = ? AND s.code_key IS NOT NULL AND ${SAME_CODE}`,
+        [problemId, userId],
+      );
+      return Boolean(row);
+    },
+
+    /** Everyone who sent code with one of these fingerprints, first sent first. */
+    async codeSenders(keys) {
+      if (!keys.length) return [];
+      const [rows] = await db.execute(
+        `SELECT o.problem_id AS problemId, o.user_id AS userId, o.code_key AS codeKey, o.sent_at AS sentAt, u.name, u.reg_id AS regId
+           FROM coding_solves o JOIN users u ON u.id = o.user_id
+          WHERE o.code_key IN (${marks(keys)}) AND u.deleted_at IS NULL
+          ORDER BY o.sent_at, o.user_id`,
+        keys,
+      );
+      return rows;
+    },
+
     /** `view` is one of the entries above. */
     async review({ view, userIds = null, filter = null, limit, offset = 0 }) {
       const params = [];
       const scope = only(userIds, params) + narrow(filter, params);
       const [rows] = await db.execute(
         `SELECT s.problem_id AS problemId, s.user_id AS userId, s.status, s.late, s.proof_url AS proofUrl, s.note, s.reason,
-                p.description, p.topic_id AS topicId, s.code, s.check_result AS checkResult, s.check_note AS checkNote, s.check_detail AS checkDetail, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic,
+                p.description, p.topic_id AS topicId, s.code, s.code_key AS codeKey, s.check_result AS checkResult, s.check_note AS checkNote, s.check_detail AS checkDetail, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic,
                 (SELECT DATE_FORMAT(a.due_on, '%Y-%m-%d') FROM coding_assignments a WHERE a.problem_id = s.problem_id AND a.user_id = s.user_id) AS due,
                 s.sent_at AS sentAt, s.decided_at AS decidedAt, s.faculty_only AS facultyOnly,
                 d.name AS decidedBy, d.role AS decidedByRole, c.name AS checkedBy, s.lead_checked_at AS checkedAt,

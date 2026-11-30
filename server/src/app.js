@@ -174,6 +174,8 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   if (existsSync(index)) {
     const base = config.basePath || '/';
     app.use(`${config.basePath}/proctor`, proctorAssets(join(CLIENT_DIST, 'proctor')), notFound);
+    // The screenshot reader for faculty: versioned files, kept by the browser like the proctor ones.
+    app.use(`${config.basePath}/ocr`, proctorAssets(join(CLIENT_DIST, 'ocr')), notFound);
     app.use(base, express.static(CLIENT_DIST, {
       index: false,
       setHeaders(res, path) {

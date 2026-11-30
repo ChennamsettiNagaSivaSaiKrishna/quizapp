@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { createCodeforces } from '../src/modules/coding/codeforces.js';
-import { examplesIn, judge, readTests, testsOf } from '../src/modules/coding/autocheck.js';
+import { codeKey, examplesIn, judge, readTests, testsOf } from '../src/modules/coding/autocheck.js';
 import { codeforcesKey, handle, readProblemLink, solvedFrom } from '../src/modules/coding/rules.js';
 import { addUser, post, setup, signedIn } from './helpers.js';
 
@@ -836,6 +836,51 @@ describe('the auto-check and custom XP', () => {
     assert.equal((await undo(made.id, ids.STU004)).status, 204);
     assert.equal(await xpOf('STU004'), was, 'undo takes back what was given');
     await settings({ customXp: false });
+    await remove(faculty, `/api/coding/problems/${made.id}`);
+    await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
+  });
+
+  test('the same code from two students is shown and filtered, and never gets XP by itself', async () => {
+    // Other names, a comment and other spacing: still the same code.
+    const RETYPED = 'print("Mohan Member")\nprint(\'STU002\')\n# my answer\nn = int( input() )\nif n % 2 == 0:\n    print("Even")   # even\nelse:\n    print("Odd")';
+    assert.equal(codeKey(RETYPED), codeKey(EVEN_ODD));
+    assert.notEqual(codeKey(EVEN_ODD.replace('== 0', '== 1')), codeKey(EVEN_ODD));
+    assert.equal(codeKey('print("Riya")\nprint("22CS045")'), null, 'only a name is no code');
+    assert.equal(codeKey('print("a # b")\nx = 1'), codeKey('print( "a # b" )\nx=1 # set'), 'a # in quotes is kept');
+
+    const made = (await post(faculty, '/api/coding/problems', { title: 'Same code check', description: 'Print Even or Odd.', tests: [{ input: '7', output: 'Odd' }] })).body;
+    await assign(made.id, { to: 'students', studentIds: [ids.STU002, ids.STU003, ids.STU004] });
+    assert.equal((await send('STU003', made.id, { pictures: [png('same one')], code: EVEN_ODD })).status, 200);
+    assert.equal((await send('STU002', made.id, { pictures: [png('same two')], code: RETYPED })).status, 200);
+    await app.locals.checksDone();
+
+    const rows = (await review()).items.filter((row) => row.problemId === made.id);
+    const of = (regId) => rows.find((row) => row.regId === regId);
+    assert.deepEqual(of('STU002').sameCode.map((c) => [c.name, c.regId]), [[of('STU003').name, 'STU003']]);
+    assert.deepEqual(of('STU003').sameCode.map((c) => c.regId), ['STU002']);
+    assert.equal(of('STU002').check.result, 'pass');
+
+    const narrowed = async (copy) => (await faculty.get(`/api/coding/review?view=waiting&copy=${copy}`)).body.items.filter((row) => row.problemId === made.id).map((row) => row.regId).sort();
+    assert.deepEqual(await narrowed('same'), ['STU002', 'STU003']);
+    assert.deepEqual(await narrowed('own'), []);
+    assert.equal((await faculty.get('/api/coding/review?view=waiting&copy=maybe')).status, 400);
+
+    // With XP given by the auto-check: a pass with copied code still waits; one with its own code does not.
+    await settings({ autoXp: true });
+    assert.equal((await send('STU002', made.id, { pictures: [png('same again')], code: RETYPED })).status, 200);
+    const own = await send('STU004', made.id, { pictures: [png('own code picture')], code: 'n = int(input())\nprint("Even" if n % 2 == 0 else "Odd")' });
+    assert.equal(own.status, 200);
+    await app.locals.checksDone();
+    assert.equal(item(await practice('STU002'), made.id).status, 'waiting');
+    assert.equal(item(await practice('STU004'), made.id).status, 'solved');
+    assert.deepEqual((await review('confirmed')).items.find((row) => row.problemId === made.id).sameCode, []);
+
+    // A lead is not told who outside their team sent the same code.
+    assert.equal((await decide(made.id, ids.STU002, { ok: true })).status, 204);
+    const lead = (await agents.STU001.get('/api/practice/team/review?view=confirmed')).body.items.find((row) => row.problemId === made.id);
+    assert.deepEqual(lead.sameCode.map((c) => [c.name, c.regId]), [['another student', null]]);
+
+    await settings({ autoXp: false });
     await remove(faculty, `/api/coding/problems/${made.id}`);
     await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
   });

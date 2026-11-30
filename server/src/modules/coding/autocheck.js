@@ -27,6 +27,32 @@ export function readTests(value) {
   return tests.length ? tests : null;
 }
 
+/** A line without its # comment, leaving a # inside quotes alone. */
+function withoutComment(line) {
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (quote) {
+      if (c === '\\') i += 1;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '#') return line.slice(0, i);
+  }
+  return line;
+}
+
+const FIXED_PRINT = /^print\((?:(["']).*\1|\d+)\)$/;
+/**
+ * The same code in a fingerprint: comments, spaces and blank lines left out, and the first lines that only
+ * print a fixed name or roll number. Two students with one fingerprint sent the same code. Null for none.
+ * shortcut: renamed variables still count as different; compare token shapes if copying that way shows up.
+ */
+export function codeKey(code) {
+  const lines = String(code ?? '').split('\n').map((line) => withoutComment(line).replace(/\s+/g, '')).filter(Boolean);
+  while (lines.length && FIXED_PRINT.test(lines[0])) lines.shift();
+  return lines.length ? createHash('sha256').update(lines.join('\n')).digest('hex') : null;
+}
+
 const LABEL = /^\s*(?:sample |example |expected )?(input|output)\s*\d*\s*:?\s*/i;
 /** "Input: 7 / Output: Odd" pairs written in a problem's text, as test cases. */
 export function examplesIn(text) {

@@ -1869,6 +1869,15 @@ const drawn = async (width, height, block) => {
   return Buffer.from(data, 'base64');
 };
 const small = { name: 'code.png', mimeType: 'image/png', buffer: await drawn(640, 400, 80) };
+/** A screenshot of code as a student's editor might show it, for the screenshot reader. */
+const typed = async (text) => {
+  const page = await browser.newPage({ viewport: { width: 720, height: 360 } });
+  await page.setContent('<pre style="margin:0;padding:24px;font:22px/1.5 monospace;background:#1e1e2e;color:#f0f0f0"></pre>');
+  await page.locator('pre').evaluate((pre, value) => { pre.textContent = value; }, text);
+  const buffer = await page.screenshot();
+  await page.close();
+  return { name: 'editor.png', mimeType: 'image/png', buffer };
+};
 const big = { name: 'full-screen.png', mimeType: 'image/png', buffer: await drawn(2200, 1400, 2) };
 
 await check('faculty add problems by link or written, and assign from the list', async () => {
@@ -2855,7 +2864,8 @@ await check('faculty: teams, a student profile with XP by hand, test cases, and 
   }
   await solved.click();
   await sheet(student).getByLabel('Your code (Python)').fill('print("Mohan Member")\nn = int(input())\nprint(n * 2)');
-  await sheet(student).locator('input[type=file]').setInputFiles(small);
+  // A friend's screenshot of other code: the reader in faculty's browser should notice both.
+  await sheet(student).locator('input[type=file]').setInputFiles(await typed('print("Ravi Teja")\nprint("22CS045")\nn = int(input())\nif n > 0:\n    print("positive")'));
   await sheet(student).locator('.cd-thumbs li').waitFor();
   await overflow(student);
   await shot(student, 'send-code');
@@ -2870,8 +2880,15 @@ await check('faculty: teams, a student profile with XP by hand, test cases, and 
   await card.getByText('Auto-check: 1 of 1 tests passed').waitFor();
   await card.getByText('See the code and tests').click();
   await card.getByText('print(n * 2)', { exact: false }).waitFor();
+  await card.getByText('Screenshot shows 22CS045, not 22CS091').waitFor({ timeout: 60_000 });
+  await card.getByText('Screenshot doesn’t match the code').waitFor();
   await overflow(page);
   await shot(page, 'review-autocheck');
+  await page.getByText('More filters').click();
+  await page.getByLabel('Copy check').selectOption('own');
+  await card.waitFor();
+  await page.getByLabel('Copy check').selectOption('same');
+  await card.waitFor({ state: 'detached' });
   await done(student);
   await done(page);
   await db.query('DELETE FROM coding_problems WHERE id = ?', [problem.id]);

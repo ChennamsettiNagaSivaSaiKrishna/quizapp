@@ -7,7 +7,7 @@ import { fromJson, likeText, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { xpOptions } from '../quizzes/options.js';
 import { webAddress } from '../teams/learning.rules.js';
-import { CODE_MAX, judge, oneAtATime, runPython, testsKey, testsOf } from './autocheck.js';
+import { CODE_MAX, codeKey, judge, oneAtATime, runPython, testsKey, testsOf } from './autocheck.js';
 import { FACULTY_VIEWS, GROUP_BY, LATE_VIEWS, LEAD_VIEWS } from './proof.model.js';
 import { CODING_XP, isLate, platformName, readPictures, SHOT_DAYS, STUDENT_SHOT_BYTES } from './rules.js';
 
@@ -22,7 +22,10 @@ const wholeNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const SENT_DAYS = [1, 7, 30];
 
-/** `q` text, `topic` and `team` an id or 0 for none, `days` sent within, `same=1` copies only. */
+/**
+ * `q` text, `topic` and `team` an id or 0 for none, `days` sent within, `same=1` copies only, `check` the
+ * auto-check result, `copy` same (code someone else also sent) or own.
+ */
 function readFilter(query = {}) {
   const filter = {};
   const q = String(query.q ?? '').trim().slice(0, 80);
@@ -38,6 +41,10 @@ function readFilter(query = {}) {
   if (query.check) {
     if (!['pass', 'fail', 'none'].includes(query.check)) throw v.bad('Choose an auto-check result');
     filter.check = query.check;
+  }
+  if (query.copy) {
+    if (!['same', 'own'].includes(query.copy)) throw v.bad('Choose a copy check');
+    filter.copy = query.copy;
   }
   return filter;
 }
@@ -65,7 +72,8 @@ export function proofService({ db, model, coding, store, timeZone }) {
     const key = testsKey(tests);
     const found = (await model.sameCode(problemId, code, key)) ?? judge(await runPython(code, tests.map((test) => test.input)), tests);
     await model.saveCheck(problemId, userId, sentAt, { ...found, key });
-    if (found.result !== 'pass' || !options.autoXp) return;
+    // The same code as someone else waits for faculty, even when it passes.
+    if (found.result !== 'pass' || !options.autoXp || (await model.copiedCode(problemId, userId))) return;
     await withTransaction(db, async (connection) => {
       const now = wholeNow();
       if (await model.autoConfirm(connection, { problemId, userId, sentAt, now })) await coding.award(connection, userId, problem.problemKey, CODING_XP, now);
@@ -113,6 +121,14 @@ export function proofService({ db, model, coding, store, timeZone }) {
     const mine = (row) => shots.filter((shot) => shot.problemId === row.problemId && shot.userId === row.userId);
     const senders = await model.sendersOf([...new Set(rows.flatMap((row) => mine(row).flatMap(hashesOf)))]);
     const known = team ? new Set(team.memberIds) : null;
+    const coders = await model.codeSenders([...new Set(rows.map((row) => row.codeKey).filter(Boolean))]);
+
+    /** Others who sent the same code for this problem, first sent first; a lead gets no names from outside. */
+    const sameCode = (row) => coders
+      .filter((other) => row.codeKey && other.codeKey === row.codeKey && other.problemId === row.problemId && other.userId !== row.userId)
+      .map((other) => (known && !known.has(other.userId)
+        ? { name: 'another student', regId: null, sentAt: other.sentAt }
+        : { name: other.name, regId: other.regId, sentAt: other.sentAt }));
 
     /** Others who sent a very same file. A lead is not told names from outside their team. */
     const same = (row, own) => {
@@ -176,6 +192,7 @@ export function proofService({ db, model, coding, store, timeZone }) {
           shots: own.filter((shot) => shot.storedName).map((shot) => shot.id),
           deleted: own.length > 0 && own.every((shot) => !shot.storedName),
           same: same(row, own),
+          sameCode: sameCode(row),
         };
       }),
     };
@@ -265,7 +282,7 @@ export function proofService({ db, model, coding, store, timeZone }) {
         }
         old = await withTransaction(db, async (connection) => {
           if ((await model.lock(connection, problemId, user.id))?.status === 'solved') throw conflict('This one is already confirmed');
-          await model.send(connection, problemId, user.id, { url, note, late, code }, sentAt);
+          await model.send(connection, problemId, user.id, { url, note, late, code, codeKey: code && codeKey(code) }, sentAt);
           return model.replaceShots(connection, problemId, user.id, shots);
         });
       } catch (error) {
