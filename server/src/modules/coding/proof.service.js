@@ -6,26 +6,27 @@ import { HttpError } from '../../lib/httpError.js';
 import { likeText, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { webAddress } from '../teams/learning.rules.js';
-import { FACULTY_VIEWS, LATE_VIEWS, LEAD_VIEWS } from './proof.model.js';
+import { FACULTY_VIEWS, GROUP_BY, LATE_VIEWS, LEAD_VIEWS } from './proof.model.js';
 import { CODING_XP, isLate, platformName, readPictures, SHOT_DAYS, STUDENT_SHOT_BYTES } from './rules.js';
 
 const notFound = (what) => new HttpError(404, 'not_found', `${what} not found`);
 const forbidden = (message) => new HttpError(403, 'forbidden', message);
 const conflict = (message) => new HttpError(409, 'conflict', message);
-const LIST_MAX = 60;
+const PAGE = 24;
+const GROUPS_MAX = 500;
 const HOUR = 3_600_000;
 // Whole seconds: the database would otherwise round, and a time read back must match exactly.
 const wholeNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const SENT_DAYS = [1, 7, 30];
 
-/** `q` text, `topic` an id or 0 for no topic, `team` an id, `days` sent within, `same=1` copies only. */
+/** `q` text, `topic` and `team` an id or 0 for none, `days` sent within, `same=1` copies only. */
 function readFilter(query = {}) {
   const filter = {};
   const q = String(query.q ?? '').trim().slice(0, 80);
   if (q) filter.q = likeText(q);
   if (query.topic !== undefined && query.topic !== '') filter.topicId = query.topic === '0' ? 0 : v.id(query.topic, 'Topic');
-  if (query.team) filter.teamId = v.id(query.team, 'Team');
+  if (query.team !== undefined && query.team !== '') filter.teamId = query.team === '0' ? 0 : v.id(query.team, 'Team');
   if (query.days) {
     const days = Number(query.days);
     if (!SENT_DAYS.includes(days)) throw v.bad('Choose when it was sent');
@@ -33,6 +34,14 @@ function readFilter(query = {}) {
   }
   if (query.same === '1') filter.same = true;
   return filter;
+}
+
+/** A whole number from 1, or `fallback` when not given. */
+function readNumber(value, label, fallback, min = 1) {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > 1e9) throw v.bad(`Choose a ${label}`);
+  return n;
 }
 
 export function proofService({ db, model, coding, store, timeZone }) {
@@ -45,17 +54,34 @@ export function proofService({ db, model, coding, store, timeZone }) {
   }
 
   /**
-   * One review list. `team` limits it to a lead's members, leaving the lead's own out. `late` is faculty's
-   * late work. `query` narrows it (see readFilter); the counts are of the narrowed lists.
+   * One page of a review list. `team` limits it to a lead's members, leaving the lead's own out. `late` is
+   * faculty's late work. `query` narrows it (see readFilter); the counts are of the narrowed lists.
+   * `query.group` lists the groups instead, with a page of the `open` one (the first when not given; `none`
+   * for none). `query.page` counts from 1; a page past the end gives the last.
    */
   async function list(view, team = null, leadId = null, late = false, query = {}) {
     const views = team ? LEAD_VIEWS : late ? LATE_VIEWS : FACULTY_VIEWS;
     if (!Object.hasOwn(views, view)) throw v.bad('Choose which list');
+    const grouped = query.group && query.group !== 'none';
+    if (grouped && !Object.hasOwn(GROUP_BY, query.group)) throw v.bad('Choose how to group');
+    const by = grouped ? GROUP_BY[query.group] : null;
     const filter = readFilter(query);
+    const asked = readNumber(query.page, 'page', 1);
+    const wanted = query.open === 'none' ? null : readNumber(query.open, 'group', undefined, 0);
     const userIds = team ? team.memberIds.filter((id) => id !== leadId) : null;
-    const [rows, counts, choices] = await Promise.all([
-      model.review({ view: views[view], userIds, filter, limit: LIST_MAX }), model.counts({ views, userIds, filter }), model.choices(),
+    const base = { view: views[view], userIds };
+    const [counts, choices, groups] = await Promise.all([
+      model.counts({ views, userIds, filter }), model.choices(), by ? model.groups({ ...base, filter, by, limit: GROUPS_MAX }) : null,
     ]);
+
+    // A group no longer there (all decided) gives way to the first.
+    const open = !groups || wanted === null ? null : groups.find((g) => g.key === wanted) ?? groups[0] ?? null;
+    const total = groups ? open?.count ?? 0 : counts[view];
+    const pages = Math.max(1, Math.ceil(total / PAGE));
+    const page = Math.min(asked, pages);
+    const rows = groups && !open ? [] : await model.review({
+      ...base, filter: open ? { ...filter, [by.field]: open.key } : filter, limit: PAGE, offset: (page - 1) * PAGE,
+    });
 
     const shots = await model.shotsOf([...new Set(rows.map((row) => row.userId))]);
     const hashesOf = (shot) => [shot.fileHash, shot.sourceHash].filter(Boolean);
@@ -76,6 +102,12 @@ export function proofService({ db, model, coding, store, timeZone }) {
       view,
       xpEach: CODING_XP,
       counts,
+      page,
+      pages,
+      total,
+      size: PAGE,
+      groups,
+      open: open?.key ?? null,
       topics: choices.topics,
       // A lead's list is their own team only.
       teams: team ? [] : choices.teams,

@@ -1,21 +1,26 @@
-// Group by, for the review lists: [id, label, (row) => [group key, title, what each row is counted as]].
+// Group by and the address of a review list. The server does the grouping and the pages.
+
+/** [id, label, what each card in a group is counted as]. */
 export const GROUPS = [
   ['none', 'No groups'],
-  ['problem', 'Problem', (row) => [`p${row.problemId}`, row.title, 'student']],
-  ['student', 'Student', (row) => [`u${row.userId}`, `${row.name} · ${row.regId}`, 'problem']],
-  ['team', 'Team', (row) => [`t${row.team ?? ''}`, row.team ?? 'No team', 'student']],
-  ['topic', 'Topic', (row) => [`c${row.topicId ?? 0}`, row.topic ?? 'No topic', 'student']],
+  ['problem', 'Problem', 'student'],
+  ['student', 'Student', 'problem'],
+  ['team', 'Team', 'student'],
+  ['topic', 'Topic', 'student'],
 ];
 
-/** The rows in groups, each group in the order its first row came; null for no groups. */
-export function groupRows(rows, by) {
-  const read = GROUPS.find(([id]) => id === by)?.[2];
-  if (!read) return null;
-  const groups = new Map();
-  for (const row of rows) {
-    const [key, title, word] = read(row);
-    if (!groups.has(key)) groups.set(key, { key, title, word, rows: [] });
-    groups.get(key).rows.push(row);
+/** A group's name; students with no team and problems with no topic are grouped together. */
+export const groupTitle = (by, group) => group.title ?? (by === 'team' ? 'No team' : by === 'topic' ? 'No topic' : '—');
+
+/** The query for a review list. `fold` is the open group: undefined for the first, null for none. */
+export function reviewQuery({ view, late = false, filter = {}, group = 'none', fold, page = 1 }) {
+  const query = new URLSearchParams({ view });
+  if (late) query.set('late', '1');
+  for (const [key, value] of Object.entries(filter)) if (value) query.set(key, value === true ? '1' : value);
+  if (group !== 'none') {
+    query.set('group', group);
+    if (fold !== undefined) query.set('open', fold === null ? 'none' : fold);
   }
-  return [...groups.values()];
+  if (page > 1) query.set('page', page);
+  return query.toString();
 }

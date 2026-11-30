@@ -118,3 +118,8 @@
 .cd-steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 12px }
 .cd-keys kbd { font: 12px ui-monospace, monospace; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px }
 @media (hover: none) { .cd-keys { display: none } }
+
+/* Review: pages, and the old page dimmed while the next one loads. */
+.cd-pager { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin-top: 12px; text-align: center }
+.cd-pager small { display: block; color: var(--mute); font-size: 12px }
+.cd-loading { opacity: .55; pointer-events: none; transition: opacity .15s }

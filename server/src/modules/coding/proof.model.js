@@ -48,7 +48,8 @@ const PROBLEM_WHERE = (test) => `EXISTS (SELECT 1 FROM coding_problems fp WHERE 
 
 /**
  * Narrows a review list: `q` (a LIKE pattern) matches the name, reg ID or problem title; `topicId` (0 for
- * no topic); `teamId`; `since` the earliest sending time; `same` only work sharing a file with someone else.
+ * no topic); `teamId` (0 for no team); `since` the earliest sending time; `same` only work sharing a file
+ * with someone else; `problemId` and `userId` one problem or student.
  */
 function narrow(filter, params) {
   if (!filter) return '';
@@ -62,9 +63,18 @@ function narrow(filter, params) {
     sql += ` AND ${PROBLEM_WHERE('fp.topic_id = ?')}`;
     params.push(filter.topicId);
   }
-  if (filter.teamId) {
+  if (filter.teamId === 0) sql += ' AND NOT EXISTS (SELECT 1 FROM team_members fm WHERE fm.user_id = s.user_id)';
+  else if (filter.teamId) {
     sql += ' AND EXISTS (SELECT 1 FROM team_members fm WHERE fm.user_id = s.user_id AND fm.team_id = ?)';
     params.push(filter.teamId);
+  }
+  if (filter.problemId) {
+    sql += ' AND s.problem_id = ?';
+    params.push(filter.problemId);
+  }
+  if (filter.userId) {
+    sql += ' AND s.user_id = ?';
+    params.push(filter.userId);
   }
   if (filter.since) {
     sql += ' AND s.sent_at >= ?';
@@ -74,7 +84,26 @@ function narrow(filter, params) {
   return sql;
 }
 
+/** How a review list can be grouped: each group's key (0 for none) and name. */
+export const GROUP_BY = {
+  problem: { key: 's.problem_id', title: 'MIN(p.title)', field: 'problemId' },
+  student: { key: 's.user_id', title: "MIN(CONCAT(u.name, ' · ', u.reg_id))", field: 'userId' },
+  team: { key: 'COALESCE(t.id, 0)', title: 'MIN(t.name)', field: 'teamId' },
+  topic: { key: 'COALESCE(p.topic_id, 0)', title: 'MIN(ct.name)', field: 'topicId' },
+};
+
 export function proofModel(db) {
+  /** How many are in one list. */
+  async function count(where, userIds, filter) {
+    const params = [];
+    const scope = only(userIds, params) + narrow(filter, params);
+    const [[row]] = await db.execute(
+      `SELECT COUNT(*) AS n FROM coding_solves s JOIN users u ON u.id = s.user_id WHERE ${LIVE_STUDENT} AND ${where}${scope}`,
+      params,
+    );
+    return Number(row.n);
+  }
+
   return {
     /* ---------- Sending ---------- */
     /** The solve's state, held until the transaction ends. */
@@ -145,7 +174,7 @@ export function proofModel(db) {
     },
 
     /** `view` is one of the entries above. */
-    async review({ view, userIds = null, filter = null, limit }) {
+    async review({ view, userIds = null, filter = null, limit, offset = 0 }) {
       const params = [];
       const scope = only(userIds, params) + narrow(filter, params);
       const [rows] = await db.execute(
@@ -162,8 +191,8 @@ export function proofModel(db) {
            LEFT JOIN teams t ON t.id = m.team_id
           WHERE ${LIVE_STUDENT} AND ${view.where}${scope}
           ORDER BY ${view.order}
-          LIMIT ?`,
-        [...params, String(limit)],
+          LIMIT ? OFFSET ?`,
+        [...params, String(limit), String(offset)],
       );
       return rows;
     },
@@ -179,16 +208,30 @@ export function proofModel(db) {
 
     async counts({ views, userIds = null, filter = null }) {
       const result = {};
-      for (const [view, { where }] of Object.entries(views)) {
-        const params = [];
-        const scope = only(userIds, params) + narrow(filter, params);
-        const [[row]] = await db.execute(
-          `SELECT COUNT(*) AS n FROM coding_solves s JOIN users u ON u.id = s.user_id WHERE ${LIVE_STUDENT} AND ${where}${scope}`,
-          params,
-        );
-        result[view] = Number(row.n);
-      }
+      for (const [view, { where }] of Object.entries(views)) result[view] = await count(where, userIds, filter);
       return result;
+    },
+
+    total: ({ view, userIds = null, filter = null }) => count(view.where, userIds, filter),
+
+    /** One list's groups, by name, each with how many it holds and how many share a file with someone else. */
+    async groups({ view, userIds = null, filter = null, by, limit }) {
+      const params = [];
+      const scope = only(userIds, params) + narrow(filter, params);
+      const [rows] = await db.execute(
+        `SELECT ${by.key} AS gkey, ${by.title} AS gname, MIN(ct.name) AS topic, COUNT(*) AS n,
+                SUM(CASE WHEN ${SAME_FILE} THEN 1 ELSE 0 END) AS flagged
+           FROM coding_solves s JOIN users u ON u.id = s.user_id JOIN coding_problems p ON p.id = s.problem_id
+           LEFT JOIN coding_topics ct ON ct.id = p.topic_id
+           LEFT JOIN team_members m ON m.user_id = s.user_id
+           LEFT JOIN teams t ON t.id = m.team_id
+          WHERE ${LIVE_STUDENT} AND ${view.where}${scope}
+          GROUP BY gkey
+          ORDER BY ${by.title} IS NULL, ${by.title}, gkey
+          LIMIT ?`,
+        [...params, String(limit)],
+      );
+      return rows.map((row) => ({ key: Number(row.gkey), title: row.gname, topic: row.topic, count: Number(row.n), flagged: Number(row.flagged) }));
     },
 
     /* ---------- Deciding ---------- */

@@ -2,14 +2,14 @@
 // tab. Faculty confirm and give the XP; a lead only looks first at problems a lead assigned. The server
 // decides who may do what; the filters narrow the lists on the server too.
 import { CalendarClock, Check, ChevronLeft, ChevronRight, ExternalLink, ImageOff, Send, TriangleAlert, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { API, api } from '../../api/client.js';
 import { Sheet, SheetActions } from '../../components/Sheet.jsx';
 import { ErrorNote, Field, plural, useToast } from '../../components/ui.jsx';
 import { when } from '../quizzes/format.js';
 import { shortDay, Tag } from '../teams/parts.jsx';
 import { ExtendSheet } from './ExtendSheet.jsx';
-import { GROUPS, groupRows } from './groups.js';
+import { GROUPS, groupTitle, reviewQuery } from './groups.js';
 import { ProblemSheet } from './ProblemSheets.jsx';
 import { TopicFold } from './TopicFold.jsx';
 
@@ -213,14 +213,28 @@ function Filters({ data, filter, onFilter, group, onGroup, faculty }) {
   );
 }
 
+/** Previous and Next under a list of more than one page. */
+function Pager({ page, pages, total, size, onPage }) {
+  if (pages <= 1) return null;
+  return (
+    <nav className="cd-pager" aria-label="Pages">
+      <button type="button" className="btn btn-soft btn-sm" onClick={() => onPage(page - 1)} disabled={page <= 1}><ChevronLeft aria-hidden="true" />Previous</button>
+      <span className="cd-note">Page {page} of {pages}<small>{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total}</small></span>
+      <button type="button" className="btn btn-soft btn-sm" onClick={() => onPage(page + 1)} disabled={page >= pages}>Next<ChevronRight aria-hidden="true" /></button>
+    </nav>
+  );
+}
+
 /** `faculty` chooses the routes; `late` shows late work; `onChanged` tells the page around it to count again. */
 export function Review({ faculty = false, late = false, onChanged }) {
   const toast = useToast();
   const [view, setView] = useState('waiting');
   const [filter, setFilter] = useState(NO_FILTER);
   const [group, setGroup] = useState('none');
-  const [fold, setFold] = useState(undefined); // the open group; null when all are closed
+  const [fold, setFold] = useState(undefined); // the open group: undefined for the first, null for none
+  const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
+  const top = useRef(null);
   const [round, setRound] = useState(0);
   const [viewing, setViewing] = useState(null); // the key of the row being looked at
   const [returning, setReturning] = useState(null);
@@ -232,30 +246,42 @@ export function Review({ faculty = false, late = false, onChanged }) {
   const base = faculty ? '/coding' : '/practice/team';
   const pictures = `${API}${faculty ? '/coding' : '/practice'}/shots`;
 
+  const asked = reviewQuery({ view, late, filter, group, fold, page });
+  // The same list on another page or with another group open: kept on screen, dimmed, while that loads.
+  const sameList = reviewQuery({ view, late, filter, group });
+
   useEffect(() => {
     // An answer for a list no longer on screen is dropped.
     let current = true;
-    const query = new URLSearchParams({ view });
-    if (late) query.set('late', '1');
-    for (const [key, value] of Object.entries(filter)) if (value) query.set(key, value === true ? '1' : value);
-    api(`${base}/review?${query}`)
-      .then((next) => current && setData({ ...next, filter }))
+    api(`${base}/review?${asked}`)
+      .then((next) => current && setData({ ...next, asked, sameList }))
       .catch((err) => current && setError(err.message));
     return () => {
       current = false;
     };
-  }, [base, view, round, late, filter]);
+  }, [base, asked, sameList, round]);
 
   const again = useCallback(() => {
     setRound((n) => n + 1);
     onChanged?.();
   }, [onChanged]);
 
-  const shown = data?.view === view && data.filter === filter ? data : null;
-  const groups = shown ? groupRows(shown.items, group) : null;
-  // The order a viewer steps through: group by group when grouped.
-  const order = groups ? groups.flatMap((g) => g.rows) : shown?.items ?? [];
-  const opened = !groups || fold === null ? null : groups.some((g) => g.key === fold) ? fold : groups[0]?.key;
+  /** Back to the first page (and the first group) of a changed list. */
+  const restart = () => {
+    setPage(1);
+    setFold(undefined);
+    setTicked(new Set());
+  };
+  const turn = (next) => {
+    setPage(next);
+    setTicked(new Set());
+    top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+
+  const shown = data?.sameList === sameList ? data : null;
+  const loading = shown && shown.asked !== asked;
+  const groups = shown?.groups ?? null;
+  const order = shown?.items ?? [];
   const at = viewing ? order.findIndex((row) => keyOf(row) === viewing) : -1;
   const viewRow = at >= 0 ? order[at] : null;
   const neighbour = (i) => (order[i] ? keyOf(order[i]) : null);
@@ -266,15 +292,10 @@ export function Review({ faculty = false, late = false, onChanged }) {
 
   useEffect(() => {
     // The row looked at has gone (decided, or narrowed away).
-    if (viewing && shown && !viewRow) setViewing(null);
-  }, [viewing, shown, viewRow]);
+    if (viewing && shown && !loading && !viewRow) setViewing(null);
+  }, [viewing, shown, loading, viewRow]);
 
-  const move = (key) => {
-    setViewing(key);
-    // Keep its group open, so closing the viewer shows where it was.
-    const row = order.find((r) => keyOf(r) === key);
-    if (row && groups) setFold(groups.find((g) => g.rows.includes(row))?.key);
-  };
+  const move = (key) => setViewing(key);
 
   const post = (row, ok, reason) => (faculty
     ? api(`/coding/problems/${row.problemId}/solves/${row.userId}`, { method: 'POST', body: { ok, reason, sentAt: row.sentAt } })
@@ -400,63 +421,68 @@ export function Review({ faculty = false, late = false, onChanged }) {
     </li>
   );
 
+  /** The open group's buttons: its problem, and deciding the page you can see. */
   const groupActions = (g) => {
-    const clean = g.rows.filter((row) => !row.same.length).length;
+    const clean = loading ? 0 : order.filter((row) => !row.same.length).length;
     return (
       <div className="tm-actions">
         {faculty && group === 'problem' && (
-          <button type="button" className="btn btn-soft btn-sm" onClick={() => setProblem(g.rows[0].problemId)}>Problem and who has not sent</button>
+          <button type="button" className="btn btn-soft btn-sm" onClick={() => setProblem(g.key)}>Problem and who has not sent</button>
         )}
         {bulk && clean > 0 && (
-          <button type="button" className="btn btn-primary btn-sm clay" disabled={busy} onClick={() => confirmAll(g.rows)}>
-            <Check aria-hidden="true" />{faculty ? `${late ? 'Approve' : 'Confirm'} all ${clean}` : `Send all ${clean} to faculty`}
+          <button type="button" className="btn btn-primary btn-sm clay" disabled={busy} onClick={() => confirmAll(order)}>
+            <Check aria-hidden="true" />{faculty ? `${late ? 'Approve' : 'Confirm'} these ${clean}` : `Send these ${clean} to faculty`}
           </button>
         )}
       </div>
     );
   };
-  const groupNote = (g) => {
-    const flagged = g.rows.filter((row) => row.same.length).length;
-    return [plural(g.rows.length, g.word), group === 'problem' && g.rows[0].topic, flagged && `${flagged} with the same file`].filter(Boolean).join(' · ');
-  };
+  const word = GROUPS.find(([id]) => id === group)?.[2];
+  const groupNote = (g) => [plural(g.count, word), group === 'problem' && g.topic, g.flagged && `${g.flagged} with the same file`].filter(Boolean).join(' · ');
+  const empty = shown && (groups ? !groups.length : !shown.total);
+  const cards = shown && !(groups && shown.open === null) && (
+    <div className={loading ? 'cd-loading' : ''} aria-busy={Boolean(loading)}>
+      <ul className="cd-grid">{order.map(card)}</ul>
+      <Pager page={shown.page} pages={shown.pages} total={shown.total} size={shown.size} onPage={turn} />
+    </div>
+  );
 
   return (
     <>
-      <div className="chips-row" role="group" aria-label="Which screenshots">
+      <div className="chips-row" role="group" aria-label="Which screenshots" ref={top}>
         {(late ? LATE_VIEWS : faculty ? FACULTY_VIEWS : LEAD_VIEWS).map(([id, label]) => (
-          <button key={id} type="button" className="fchip" aria-pressed={view === id} onClick={() => { setError(''); setTicked(new Set()); setView(id); }}>
+          <button key={id} type="button" className="fchip" aria-pressed={view === id} onClick={() => { setError(''); restart(); setView(id); }}>
             {label}{data && <b>{data.counts[id]}</b>}
           </button>
         ))}
       </div>
-      <Filters data={data} filter={filter} onFilter={setFilter} group={group} onGroup={(id) => { setGroup(id); setFold(undefined); }} faculty={faculty} />
+      <Filters data={data} filter={filter} onFilter={(next) => { restart(); setFilter(next); }} group={group} onGroup={(id) => { restart(); setGroup(id); }} faculty={faculty} />
       <ErrorNote>{error}</ErrorNote>
       {!shown && !error && <div className="splash" role="status"><span className="spinner" aria-hidden="true" /><span className="sr-only">Loading</span></div>}
-      {shown && !shown.items.length && <p className="ex-note">{filter === NO_FILTER ? (late ? LATE_EMPTY : EMPTY)[view] : 'Nothing matches these filters.'}</p>}
+      {empty && <p className="ex-note">{filter === NO_FILTER ? (late ? LATE_EMPTY : EMPTY)[view] : 'Nothing matches these filters.'}</p>}
       {extendable && (
         <div className="tm-box cd-extend">
           <label className="check">
             <input type="checkbox" checked={tickedRows.length === shown.items.length}
               onChange={(e) => setTicked(new Set(e.target.checked ? shown.items.map(keyOf) : []))} />
-            Tick all {shown.items.length}
+            Tick all {shown.items.length}{shown.pages > 1 ? ' on this page' : ''}
           </label>
           <button type="button" className="btn btn-primary btn-sm clay" disabled={!tickedRows.length} onClick={() => setExtending(tickedRows)}>
             <CalendarClock aria-hidden="true" />Extend deadline for {tickedRows.length} ticked
           </button>
         </div>
       )}
-      {shown && shown.items.length > 0 && !groups && <ul className="cd-grid">{shown.items.map(card)}</ul>}
-      {groups && (
+      {!groups && !empty && cards}
+      {groups && groups.length > 0 && (
         <div className="cd-groups">
           {groups.map((g, i) => (
-            <TopicFold key={g.key} id={`rv-${i}`} title={g.title} note={groupNote(g)} open={opened === g.key}
-              onToggle={() => setFold(opened === g.key ? null : g.key)} actions={groupActions(g)}>
-              <ul className="cd-grid">{g.rows.map(card)}</ul>
+            <TopicFold key={g.key} id={`rv-${i}`} title={groupTitle(group, g)} note={groupNote(g)} open={shown.open === g.key}
+              onToggle={() => { setPage(1); setTicked(new Set()); setFold(shown.open === g.key ? null : g.key); }} actions={groupActions(g)}>
+              {cards}
             </TopicFold>
           ))}
         </div>
       )}
-      {shown && shown.counts[view] > shown.items.length && <p className="ex-note">Showing {shown.items.length} of {shown.counts[view]}. Search or filter to find the rest.</p>}
       {viewRow && (
         <Viewer row={viewRow} base={pictures} place={{ at: at + 1, of: order.length, previous: neighbour(at - 1), next: neighbour(at + 1) }}
           onMove={move} onClose={() => setViewing(null)}

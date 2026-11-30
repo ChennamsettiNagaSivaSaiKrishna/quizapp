@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupRows } from '../src/pages/coding/groups.js';
+import { groupTitle, reviewQuery } from '../src/pages/coding/groups.js';
 
-const rows = [
-  { problemId: 1, userId: 7, title: 'Two Sum', name: 'Riya', regId: 'R1', team: 'Orbit', topicId: 3, topic: 'Loops' },
-  { problemId: 2, userId: 8, title: 'Even or odd', name: 'Aditi', regId: 'A1', team: null, topicId: null, topic: null },
-  { problemId: 1, userId: 8, title: 'Two Sum', name: 'Aditi', regId: 'A1', team: null, topicId: 3, topic: 'Loops' },
-];
-const shape = (groups) => groups.map((g) => [g.title, g.rows.length]);
+const NO_FILTER = { q: '', topic: '', team: '', days: '', same: false };
 
-test('no groups is null', () => assert.equal(groupRows(rows, 'none'), null));
-test('groups keep the order their first row came in', () => {
-  assert.deepEqual(shape(groupRows(rows, 'problem')), [['Two Sum', 2], ['Even or odd', 1]]);
-  assert.deepEqual(shape(groupRows(rows, 'student')), [['Riya · R1', 1], ['Aditi · A1', 2]]);
+test('a plain list asks only for the view, and page 1 is left out', () => {
+  assert.equal(reviewQuery({ view: 'waiting', filter: NO_FILTER }), 'view=waiting');
+  assert.equal(reviewQuery({ view: 'waiting', late: true, filter: NO_FILTER, page: 3 }), 'view=waiting&late=1&page=3');
 });
-test('rows without a team or topic are grouped together', () => {
-  assert.deepEqual(shape(groupRows(rows, 'team')), [['Orbit', 1], ['No team', 2]]);
-  assert.deepEqual(shape(groupRows(rows, 'topic')), [['Loops', 2], ['No topic', 1]]);
+test('filters go with it, a tick as 1', () => {
+  assert.equal(reviewQuery({ view: 'confirmed', filter: { ...NO_FILTER, q: 'riya k', topic: '0', same: true } }), 'view=confirmed&q=riya+k&topic=0&same=1');
+});
+test('grouped: the open group, the first by default, or none', () => {
+  assert.equal(reviewQuery({ view: 'waiting', filter: NO_FILTER, group: 'problem' }), 'view=waiting&group=problem');
+  assert.equal(reviewQuery({ view: 'waiting', filter: NO_FILTER, group: 'team', fold: 0, page: 2 }), 'view=waiting&group=team&open=0&page=2');
+  assert.equal(reviewQuery({ view: 'waiting', filter: NO_FILTER, group: 'student', fold: null }), 'view=waiting&group=student&open=none');
+});
+test('groups without a team or topic have a name', () => {
+  assert.equal(groupTitle('team', { title: null }), 'No team');
+  assert.equal(groupTitle('topic', { title: null }), 'No topic');
+  assert.equal(groupTitle('problem', { title: 'Two Sum' }), 'Two Sum');
 });

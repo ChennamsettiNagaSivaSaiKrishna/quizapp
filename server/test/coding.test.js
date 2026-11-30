@@ -681,7 +681,23 @@ describe('screenshot proof', () => {
     const row = found.items.find((r) => r.problemId === made.id);
     assert.deepEqual([row.description, row.topic, row.topicId], ['Print 1', 'Filter topic', topic.id]);
     assert.ok(found.topics.some((t) => t.id === topic.id) && found.teams.some((t) => t.id === orbit));
-    for (const bad of ['days=5', 'topic=x', 'team=-1']) assert.equal((await faculty.get(`/api/coding/review?view=waiting&${bad}`)).status, 400, bad);
+    for (const bad of ['days=5', 'topic=x', 'team=-1', 'page=0', 'page=x', 'group=colour', 'group=student&open=-1']) {
+      assert.equal((await faculty.get(`/api/coding/review?view=waiting&${bad}`)).status, 400, bad);
+    }
+
+    // Pages: past the end gives the last.
+    const far = await list('q=filter%20alp&page=99');
+    assert.deepEqual([far.page, far.pages, far.total, far.size, mine(far)], [1, 1, 2, 24, ['STU002', 'STU003']]);
+    // Groups: names and counts for all, cards for the open one only (the first when none is asked for).
+    const byProblem = await list('q=filter%20alp&group=problem');
+    assert.deepEqual(byProblem.groups.map((g) => [g.key, g.title, g.topic, g.count, g.flagged]), [[made.id, 'Filter Alpha', 'Filter topic', 2, 2]]);
+    assert.deepEqual([byProblem.open, mine(byProblem), byProblem.total], [made.id, ['STU002', 'STU003'], 2]);
+    const byStudent = await list(`q=filter%20alp&group=student&open=${ids.STU003}`);
+    assert.deepEqual([byStudent.groups.map((g) => g.title.split(' · ')[1]).sort(), byStudent.open, mine(byStudent)], [['STU002', 'STU003'], ids.STU003, ['STU003']]);
+    assert.deepEqual(mine(await list(`q=filter%20alp&group=team&open=${orbit}`)), ['STU002']);
+    const closed = await list('q=filter%20alp&group=topic&open=none');
+    assert.deepEqual([closed.groups.map((g) => [g.key, g.count]), closed.open, closed.items], [[[topic.id, 2]], null, []]);
+    assert.deepEqual(mine(await list('q=filter%20alp&group=topic&open=999999')), ['STU002', 'STU003'], 'a group gone gives the first');
     const lead = await agents.STU001.get('/api/practice/team/review?view=waiting&q=filter');
     assert.deepEqual([lead.status, lead.body.teams], [200, []], 'a lead is not shown every team');
 

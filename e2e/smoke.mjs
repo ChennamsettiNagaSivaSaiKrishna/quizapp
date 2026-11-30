@@ -2795,9 +2795,9 @@ await check('faculty search, group and step through screenshots beside the probl
   await sheet(page).getByRole('heading', { name: /·/ }).waitFor(); // back in the viewer, on the next one
   await sheet(page).getByRole('button', { name: 'Close' }).click();
 
-  // The rest of the group at once.
+  // The rest of the group's page at once.
   page.once('dialog', (dialog) => dialog.accept());
-  await group.getByRole('button', { name: /^Confirm all/ }).click();
+  await group.getByRole('button', { name: /^Confirm these/ }).click();
   await until('both decided', async () => {
     const [rows] = await db.query('SELECT user_id AS id, status, reason FROM coding_solves WHERE problem_id = ? AND user_id IN (?, ?) ORDER BY user_id', [problem.id, tmb1, tmb2]);
     return JSON.stringify(rows.map((r) => [r.status, r.reason])) === JSON.stringify(tmb1 < tmb2 ? [['solved', null], ['rejected', 'The code is cut off']] : [['rejected', 'The code is cut off'], ['solved', null]]);
