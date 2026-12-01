@@ -1,11 +1,11 @@
-// Faculty: download everything in the app as one file, and put such a file back.
-// The server checks the whole file before anything changes; before replacing, this page first
-// saves a copy of what is in the app now.
+// Faculty: download everything in the app as one file, and put such a file back: either only the files
+// the server has lost (no data changes), or everything. The server checks the whole file first; before
+// replacing everything, this page also saves a copy of what is in the app now.
 import { Archive, Download, RotateCcw, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API, api } from '../api/client.js';
 import { PageHeader } from '../components/Page.jsx';
-import { ErrorNote, Field, useToast } from '../components/ui.jsx';
+import { ErrorNote, Field, plural, useToast } from '../components/ui.jsx';
 import { save } from '../lib/download.js';
 import { when } from './quizzes/format.js';
 
@@ -16,6 +16,12 @@ const LINES = [
   ['Team tasks', 'tasks'],
   ['Quizzes and results', 'quizzes', 'attempts'],
   ['Coding problems and solves', 'problems', 'solves'],
+];
+
+// What can be done with a backup file.
+const MODES = [
+  ['back', 'Put back missing files', 'Adds screenshots and files that are gone. No data is changed or deleted, and nobody is signed out.'],
+  ['all', 'Restore everything', 'Replaces all data with what is in the file. Anything newer is lost.'],
 ];
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`);
@@ -45,7 +51,7 @@ async function fetchBackup(photos) {
 
 function DownloadPanel({ summary, onDone }) {
   const toast = useToast();
-  const [photos, setPhotos] = useState(false);
+  const [photos, setPhotos] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -65,6 +71,7 @@ function DownloadPanel({ summary, onDone }) {
 
   return (
     <section className="panel clay bk" aria-labelledby="bk-down">
+      {summary.missing > 0 && <p className="st-warn" role="status">{plural(summary.missing, 'file is', 'files are')} missing on the server. Put them back from an earlier backup on the Upload tab.</p>}
       <h2 id="bk-down">Download everything</h2>
       <p className="ex-note">One .zip file with all the app’s data: accounts and passwords, years and sections, teams with members, tasks, progress, topics, links, updates and comments, quizzes with questions, attempts and marks, coding problems, solves and screenshots, points, badges, streaks, settings and uploaded files.</p>
       <table className="bk-table">
@@ -72,25 +79,29 @@ function DownloadPanel({ summary, onDone }) {
         <tbody>
           {LINES.map(([label, ...keys]) => <tr key={label}><th scope="row">{label}</th><td>{pick(summary.counts, keys, 'now')}</td></tr>)}
           <tr><th scope="row">Uploaded files</th><td>{summary.files}{summary.files ? ` (${size(summary.fileBytes)})` : ''}</td></tr>
+          {summary.missing > 0 && <tr><th scope="row">Missing on the server</th><td className="no">{summary.missing}</td></tr>}
         </tbody>
       </table>
       <label className="check"><input type="checkbox" checked={photos} onChange={(e) => setPhotos(e.target.checked)} />Include proctoring photos{summary.photoBytes ? ` (${size(summary.photoBytes)} more)` : ''}</label>
       <ErrorNote>{error}</ErrorNote>
       <button type="button" className="btn btn-primary clay self-start" onClick={download} disabled={busy}><Download aria-hidden="true" />{busy ? 'Preparing…' : 'Download backup'}</button>
-      <p className="st-warn">The file holds students’ details and their coded passwords. Keep it somewhere private, and download again after every important exam.</p>
+      <p className="ex-note">Download every day and before every update. Keep the older files too: a file lost before today’s backup is only in an older one.</p>
+      <p className="st-warn">The file holds students’ details and their coded passwords. Keep it somewhere private.</p>
     </section>
   );
 }
 
-function Steps({ at }) {
+function Steps({ at, back = false }) {
   return (
     <div className="steps">
-      {['1. Choose the backup', '2. Check', '3. Restore'].map((label, i) => <span key={label} className={i === at ? 'on' : ''} aria-current={i === at ? 'step' : undefined}>{label}</span>)}
+      {['1. Choose the backup', '2. Check', back ? '3. Put back' : '3. Restore'].map((label, i) => <span key={label} className={i === at ? 'on' : ''} aria-current={i === at ? 'step' : undefined}>{label}</span>)}
     </div>
   );
 }
 
-function UploadPanel({ onBusy }) {
+function UploadPanel({ onBusy, onChanged }) {
+  const [mode, setMode] = useState('back');
+  const [added, setAdded] = useState(null); // the result of putting files back
   const [checked, setChecked] = useState(null); // what the server found in the chosen file
   const [fileName, setFileName] = useState('');
   const [word, setWord] = useState('');
@@ -111,6 +122,7 @@ function UploadPanel({ onBusy }) {
   const choose = async (file) => {
     if (!file || working) return;
     setError('');
+    setAdded(null);
     setWorking('Uploading and checking every part…');
     try {
       setChecked(await api('/backup/check', { method: 'POST', body: file }));
@@ -126,6 +138,19 @@ function UploadPanel({ onBusy }) {
     api('/backup/check', { method: 'DELETE' }).catch(() => {});
     setChecked(null);
     setError('');
+  };
+
+  const putBack = async () => {
+    setError('');
+    setWorking('Putting the files back…');
+    try {
+      setAdded(await api('/backup/files', { method: 'POST', body: { id: checked.id } }));
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    }
+    setChecked(null);
+    setWorking('');
   };
 
   const restore = async () => {
@@ -176,10 +201,33 @@ function UploadPanel({ onBusy }) {
     );
   }
 
+  if (added) {
+    return (
+      <section className="panel clay bk" aria-labelledby="bk-added">
+        <Steps at={2} back />
+        <h2 id="bk-added">{added.added ? `${plural(added.added, 'file')} put back` : 'No files were put back'}</h2>
+        <p className="ex-note">No data was changed. {added.stillMissing
+          ? `${plural(added.stillMissing, 'file is', 'files are')} still missing. Another backup, made while they were on the server, may have them.`
+          : 'No file is missing now.'}</p>
+        {added.problems.map((problem) => <ErrorNote key={problem}>{problem}</ErrorNote>)}
+        <button type="button" className="btn btn-soft self-start" onClick={() => setAdded(null)}>Choose another file</button>
+      </section>
+    );
+  }
+
   if (!checked) {
     return (
       <section className="panel clay bk" aria-label="Upload a backup">
-        <Steps at={0} />
+        <Steps at={0} back={mode === 'back'} />
+        <fieldset className="bk-modes" disabled={Boolean(working)}>
+          <legend className="sr-only">What to do with the file</legend>
+          {MODES.map(([id, title, note]) => (
+            <label key={id} className={mode === id ? 'on' : ''}>
+              <input type="radio" name="bk-mode" checked={mode === id} onChange={() => setMode(id)} />
+              <span><strong>{title}</strong><small>{note}</small></span>
+            </label>
+          ))}
+        </fieldset>
         <div className="drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files[0]); }}>
           <Archive aria-hidden="true" />
           <strong>Drop the backup .zip here</strong>
@@ -194,10 +242,38 @@ function UploadPanel({ onBusy }) {
     );
   }
 
+  const file = <p className="bk-file"><strong className="bk-name">{fileName}</strong><span className="ex-note">Made {when(checked.madeAt)} · every part checked and complete</span></p>;
+
+  if (mode === 'back') {
+    const { inFile, here, add, unused, missing } = checked.putBack;
+    return (
+      <section className="panel clay bk" aria-label="Check the backup">
+        <Steps at={1} back />
+        {file}
+        <table className="bk-table">
+          <tbody>
+            <tr><th scope="row">Files in the backup</th><td>{inFile}</td></tr>
+            <tr><th scope="row">Already on the server</th><td>{here}</td></tr>
+            {unused > 0 && <tr><th scope="row">No longer used by the app</th><td>{unused}</td></tr>}
+            <tr><th scope="row">Will be put back</th><td>{add}</td></tr>
+            {missing > add && <tr><th scope="row">Missing and not in this file</th><td>{missing - add}</td></tr>}
+          </tbody>
+        </table>
+        <p className="ex-note">{add ? 'Students, marks, XP and submissions stay exactly as they are now.' : 'There is nothing to put back from this file.'}</p>
+        {working && <p className="ex-note" role="status">{working}</p>}
+        <ErrorNote>{error}</ErrorNote>
+        <div className="actions">
+          <button type="button" className="btn btn-soft" onClick={cancel} disabled={Boolean(working)}>Cancel</button>
+          {add > 0 && <button type="button" className="btn btn-primary clay" onClick={putBack} disabled={Boolean(working)}><Upload aria-hidden="true" />Put back {plural(add, 'file')}</button>}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="panel clay bk" aria-label="Check the backup">
       <Steps at={1} />
-      <p className="bk-file"><strong className="bk-name">{fileName}</strong><span className="ex-note">Made {when(checked.madeAt)} · every part checked and complete</span></p>
+      {file}
       <table className="bk-table">
         <thead><tr><th scope="col"><span className="sr-only">What</span></th><th scope="col">In the file</th><th scope="col">In the app now</th></tr></thead>
         <tbody>
@@ -244,7 +320,7 @@ export function Backup() {
           {summary && <DownloadPanel summary={summary} onDone={load} />}
         </>
       )}
-      {tab === 'up' && <UploadPanel onBusy={setBusy} />}
+      {tab === 'up' && <UploadPanel onBusy={setBusy} onChanged={load} />}
     </>
   );
 }

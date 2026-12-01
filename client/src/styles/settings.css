@@ -34,4 +34,10 @@
 .bk-table td.ok { color: color-mix(in srgb, var(--good), var(--ink) 30%); font-weight: 700 }
 .bk-table td.no { color: var(--bad); font-weight: 700 }
 .bk-file { display: flex; flex-direction: column; margin: 0 }
+.bk-modes { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.bk-modes label { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; cursor: pointer }
+.bk-modes label.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) }
+.bk-modes input { margin-top: 3px; flex: none }
+.bk-modes span { display: flex; flex-direction: column; gap: 2px; font-size: 14px; min-width: 0 }
+.bk-modes small { font-size: 12px; color: var(--mute) }
 .bk-name { overflow-wrap: anywhere }

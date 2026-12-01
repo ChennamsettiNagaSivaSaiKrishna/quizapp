@@ -17,6 +17,8 @@ export function backupRoutes({ backup, sessions }) {
     await backup.cancel(req.user);
     res.status(204).end();
   });
+  // Adds missing files only: no data changes, so nobody is signed out.
+  router.post('/files', async (req, res) => res.json(await backup.putBack(req.user, req.body)));
   router.post('/restore', async (req, res) => {
     const result = await backup.restore(req.user, req.body);
     // Everyone was signed out, this browser too.
