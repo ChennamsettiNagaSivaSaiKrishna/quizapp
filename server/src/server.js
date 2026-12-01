@@ -30,6 +30,7 @@ server.headersTimeout = 66_000;
 const purge = () => {
   app.locals.purgePhotos().catch((error) => console.error('photo clean-up failed:', error.code || error.message));
   app.locals.purgeShots().catch((error) => console.error('screenshot clean-up failed:', error.code || error.message));
+  app.locals.sweepLabs().catch((error) => console.error('lab screenshot clean-up failed:', error.code || error.message));
 };
 purge();
 setInterval(purge, 6 * 3_600_000).unref();

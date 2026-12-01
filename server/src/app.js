@@ -34,6 +34,9 @@ import { quizzesService } from './modules/quizzes/quizzes.service.js';
 import { createCodeforces } from './modules/coding/codeforces.js';
 import { codingModel } from './modules/coding/coding.model.js';
 import { codingRoutes, practiceRoutes } from './modules/coding/coding.routes.js';
+import { labRoutes, myLabRoutes } from './modules/labs/labs.routes.js';
+import { labsModel } from './modules/labs/labs.model.js';
+import { labsService } from './modules/labs/labs.service.js';
 import { codingService } from './modules/coding/coding.service.js';
 import { proofModel } from './modules/coding/proof.model.js';
 import { proofService } from './modules/coding/proof.service.js';
@@ -63,8 +66,8 @@ import { resultsService } from './modules/results/results.service.js';
 const CLIENT_DIST = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
 // Route groups per role. Later milestones add their routers here.
-const FACULTY_AREAS = ['students', 'faculty', 'subjects', 'classes', 'quizzes', 'reports', 'settings', 'proctoring', 'teams', 'coding', 'backup'];
-const STUDENT_AREAS = ['my-quizzes', 'attempts', 'achievements', 'my-team', 'practice'];
+const FACULTY_AREAS = ['students', 'faculty', 'subjects', 'classes', 'quizzes', 'reports', 'settings', 'proctoring', 'teams', 'coding', 'labs', 'backup'];
+const STUDENT_AREAS = ['my-quizzes', 'attempts', 'achievements', 'my-team', 'practice', 'lab'];
 
 /** `codeforces` is replaced in tests, so they never call the real site. */
 export function createApp({ config, db, codeforces = createCodeforces({ base: config.codeforcesApi }) }) {
@@ -91,7 +94,7 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   api.use(requireAppHeader);
   const smallJson = express.json({ limit: '100kb' });
   // Uploads and long exam papers have their own larger limit, applied after the sign-in and role checks.
-  const ownLimit = /^\/((students|faculty|teams)\/upload|coding\/problems\/upload|teams\/tasks\/upload|quizzes\/\d+\/questions\/upload|attempts\/\d+\/(state|submit)|practice\/problems\/\d+\/solved|backup\/check)\/?$/;
+  const ownLimit = /^\/((students|faculty|teams)\/upload|coding\/problems\/upload|teams\/tasks\/upload|quizzes\/\d+\/questions\/upload|attempts\/\d+\/(state|submit)|practice\/problems\/\d+\/solved|lab\/\d+\/(problems\/\d+|extra)|backup\/check)\/?$/;
   api.use((req, res, next) => (ownLimit.test(req.path) ? next() : smallJson(req, res, next)));
   api.use(cookieParser());
   api.use('/auth', authRoutes({ controller, requireSession }));
@@ -127,6 +130,9 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   // Screenshots sit in their own folder beside the team files, so one folder holds all uploads to back up.
   const proof = proofService({ db, model: proofModel(db), coding: codeModel, store: fileStore(join(config.fileDir, 'coding')), timeZone: config.timeZone });
   const coding = codingService({ db, model: codeModel, codeforces, proof, timeZone: config.timeZone });
+  // Lab screenshots sit beside the coding ones, under the same folder that is backed up.
+  const labs = labsService({ db, model: labsModel(db), store: fileStore(join(config.fileDir, 'lab')) });
+  app.locals.sweepLabs = labs.sweep;
   // The server runs this on a timer too.
   app.locals.purgeShots = proof.purge;
   app.locals.checksDone = proof.checksDone;
@@ -134,6 +140,7 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   const erased = () => Promise.all([
     review.sweep().catch((error) => console.error('photo clean-up failed:', error.code || error.message)),
     proof.purge().catch((error) => console.error('screenshot clean-up failed:', error.code || error.message)),
+    labs.sweep().catch((error) => console.error('lab screenshot clean-up failed:', error.code || error.message)),
   ]);
   // The server runs this on a timer; the tests call it directly.
   app.locals.checkCodeforces = coding.sweep;
@@ -144,6 +151,8 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
     'my-team': myTeamRoutes(teams),
     coding: codingRoutes(coding, proof),
     practice: practiceRoutes(coding, proof),
+    labs: labRoutes(labs),
+    lab: myLabRoutes(labs),
     'my-quizzes': [myQuizRoutes(exams), quizRankingRoutes(rewards)],
     achievements: achievementRoutes(rewards),
     settings: settingsRoutes(settingsService(db)),

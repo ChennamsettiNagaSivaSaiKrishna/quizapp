@@ -15,6 +15,7 @@ import './styles/teams.css';
 import './styles/coding.css';
 import './styles/settings.css';
 import './styles/classes.css';
+import './styles/labs.css';
 import { App } from './App.jsx';
 
 createRoot(document.getElementById('root')).render(

@@ -1,0 +1,99 @@
+/* Labs: the list, the timer, the status grid, the review and the projector board. */
+.panel.lb-panel { gap: 10px }
+.lb-line > div:first-of-type { flex: 2 1 220px; min-width: 0 }
+.lb-line-end { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-left: auto; text-align: right }
+.lb-line-end small, .lb-line small { color: var(--mute); font-size: 12px }
+.lb-back { display: inline-flex; align-items: center; gap: 4px; color: var(--accink); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: none }
+.lb-back svg { width: 14px; height: 14px }
+.lb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px }
+.lb-h3 { font-size: 15px; font-weight: 600; margin: 6px 0 0 }
+.lb-problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px }
+.lb-problems > li { display: flex; flex-direction: column; gap: 8px }
+.lb-problem-head { display: grid; grid-template-columns: minmax(0, 1fr) 90px; gap: 8px }
+.lb-pick { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px }
+
+/* The time left, big while it runs. */
+.panel.lb-timer { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px }
+.lb-timer > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.lb-timer small { color: var(--mute); font-size: 13px }
+.lb-timer.open { background: color-mix(in srgb, var(--acc) 12%, var(--surface)) }
+.lb-big { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accink); line-height: 1.1 }
+.lb-score { display: flex; flex-direction: column; align-items: flex-end }
+.lb-score b { font-size: 22px }
+a.lb-home { text-decoration: none; color: inherit }
+
+/* Who has sent what. */
+.lb-scroll { overflow-x: auto; max-width: 100% }
+.lb-table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums }
+.lb-table th, .lb-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap }
+.lb-table thead th { font-size: 12px; color: var(--mute); font-weight: 700 }
+.lb-table tbody th { text-align: left; font-weight: 500; white-space: normal; min-width: 140px }
+.lb-table tbody th small { display: block; color: var(--mute); font-size: 11px }
+.lb-table tbody tr { cursor: pointer }
+.lb-table tbody tr:hover { background: color-mix(in srgb, var(--acc) 6%, transparent) }
+.lb-d { font-weight: 700 }
+.lb-d.c { color: var(--good) }
+.lb-d.s { color: var(--warn) }
+.lb-d.b { color: var(--bad) }
+.lb-d.n { color: var(--mute); font-weight: 400 }
+
+/* One student's work. */
+.lb-review { display: flex; flex-direction: column; gap: 10px }
+.lb-work { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.lb-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap }
+.lb-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; margin: 0 }
+.lb-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px }
+.lb-pics.small { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)) }
+.lb-pics img { width: 100%; height: 120px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); background: var(--surface) }
+.lb-pics.small img { height: 80px }
+.lb-mark { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px }
+.lb-mark .field { flex: 0 1 160px }
+
+/* The projector board: one look, made to be read from the back of the room. */
+.lb-board { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; background: #241b4d; color: #f3f0ff; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 16px; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); box-sizing: border-box }
+.lb-board-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px }
+.lb-board-title { flex: 1; min-width: 0 }
+.lb-board-title h1 { font-size: clamp(20px, 3vw, 40px); margin: 0; overflow-wrap: anywhere }
+.lb-board-title small { color: #bdb5ec; font-size: clamp(12px, 1.2vw, 16px) }
+.lb-board-back { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: #352a6e; color: #f3f0ff; border: 0; cursor: pointer }
+.lb-clock { background: #352a6e; border-radius: 16px; padding: 8px 18px; text-align: center; flex: none }
+.lb-clock b { display: block; font-size: clamp(24px, 4vw, 56px); font-variant-numeric: tabular-nums; line-height: 1.05 }
+.lb-clock span { font-size: 12px; color: #bdb5ec }
+.lb-podium { display: flex; align-items: flex-end; justify-content: center; gap: clamp(6px, 1vw, 14px); min-height: 0 }
+.lb-step { display: flex; flex-direction: column; align-items: center; width: 31% }
+.lb-face { width: clamp(48px, 7vw, 96px) !important; height: clamp(48px, 7vw, 96px) !important; font-size: clamp(16px, 2vw, 28px); margin-bottom: -10px; z-index: 1; border: 4px solid #241b4d; border-radius: 50% }
+.lb-face.empty { display: block; background: #352a6e }
+.lb-block { width: 100%; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 6px 12px; text-align: center; transition: height .8s ease }
+.lb-block strong { font-size: clamp(13px, 1.6vw, 24px); overflow-wrap: anywhere }
+.lb-block small { color: #d9d2ff; font-size: clamp(11px, 1.1vw, 16px) }
+.lb-step.p1 .lb-block { height: clamp(160px, 38vh, 380px); background: #6d5cf0 }
+.lb-step.p2 .lb-block { height: clamp(120px, 29vh, 300px); background: #5a49c9 }
+.lb-step.p3 .lb-block { height: clamp(96px, 22vh, 230px); background: #4b3cad }
+.lb-medal { width: clamp(30px, 3vw, 46px); height: clamp(30px, 3vw, 46px); border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: clamp(16px, 1.8vw, 26px); color: #241b4d }
+.p1 .lb-medal { background: #ffc93d } .p2 .lb-medal { background: #d9dde6 } .p3 .lb-medal { background: #f39a5b }
+.lb-side { display: flex; flex-direction: column; gap: 10px; min-height: 0 }
+.lb-box { background: #2e2461; border-radius: 14px; padding: 12px 14px }
+.lb-box h2 { font-size: 13px; color: #bdb5ec; margin: 0 0 8px; font-weight: 600 }
+.lb-sum { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; gap: 6px }
+.lb-sum b { display: block; font-size: clamp(22px, 2.6vw, 40px) }
+.lb-sum span { font-size: 12px; color: #bdb5ec }
+.lb-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: clamp(12px, 1.1vw, 16px) }
+.lb-feed li { display: flex; align-items: center; gap: 8px; animation: lb-in .5s ease }
+.lb-mini { width: 22px !important; height: 22px !important; font-size: 10px; flex: none }
+@keyframes lb-in { from { opacity: 0; transform: translateY(-6px) } }
+.lb-everyone { flex: 1; min-height: 0; overflow-y: auto }
+.lb-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px }
+.lb-tiles li { border-radius: 9px; padding: 5px 7px; background: #3a2f78; font-size: 12px; display: flex; flex-direction: column; min-width: 0 }
+.lb-tiles li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.lb-tiles li i { font-style: normal; font-size: 9px; letter-spacing: 1px; overflow: hidden }
+.lb-tiles li.done { background: #1f6b4f }
+.lb-tiles li.none { background: #3a3550; color: #a9a3c4 }
+.lb-board-foot { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: #a9a3c4 }
+.lb-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden }
+.lb-confetti span { position: absolute; top: -12px; width: 8px; height: 13px; border-radius: 2px; animation: lb-fall linear infinite }
+@keyframes lb-fall { to { transform: translateY(105vh) rotate(600deg) } }
+@media (prefers-reduced-motion: reduce) { .lb-confetti, .lb-feed li { animation: none } .lb-confetti { display: none } }
+@media (max-width: 760px) {
+  .lb-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto }
+  .lb-step.p1 .lb-block { height: 170px } .lb-step.p2 .lb-block { height: 130px } .lb-step.p3 .lb-block { height: 100px }
+}

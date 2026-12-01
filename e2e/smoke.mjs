@@ -50,12 +50,22 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 // A pretend camera, allowed without asking.
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const results = [];
+let apiCalls = 0; // all pages, to see which check comes near the per-minute limit
 const check = async (name, fn) => {
+  const calls = apiCalls;
+  const started = Date.now();
   try {
     await fn();
-    results.push(`ok    ${name}`);
+    results.push(`ok    ${name} · ${apiCalls - calls} requests in ${Math.round((Date.now() - started) / 1000)} s`);
   } catch (error) {
-    results.push(`FAIL  ${name}: ${error.message.split('\n').slice(0, 6).join(' | ')}`);
+    results.push(`FAIL  ${name}: ${error.message.split('\n').slice(0, 20).join(' | ')}`);
+    // What was on screen when it failed.
+    if (shots) {
+      const open = browser.contexts().flatMap((context) => context.pages());
+      for (const [i, page] of open.entries()) {
+        await page.screenshot({ path: join(shots, `FAIL-${results.length}-${i}.png`), fullPage: true }).catch(() => {});
+      }
+    }
   }
   // Printed as it happens, so a slow or stuck run shows where it is.
   console.log(results.at(-1));
@@ -66,6 +76,8 @@ async function newPage(width = 1280, dark = false) {
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('response', (r) => r.status() === 429 && console.log(`429 ${new URL(r.url()).pathname} (${results.length} checks done)`));
+  page.on('request', (r) => r.url().includes('/api/') && (apiCalls += 1));
   page.on('console', (m) => {
     // Refused requests (401 when signed out, 400 for a weak password) are expected and handled on screen.
     if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) page.errors.push(m.text());
@@ -195,6 +207,8 @@ const asFaculty = async (width = 1280) => {
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('response', (r) => r.status() === 429 && console.log(`429 ${new URL(r.url()).pathname} (${results.length} checks done)`));
+  page.on('request', (r) => r.url().includes('/api/') && (apiCalls += 1));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && page.errors.push(m.text()));
   return page;
 };
@@ -460,6 +474,8 @@ await check('chosen students by roll number, then close, reopen, delete, restore
   await page.getByRole('button', { name: 'More actions for Sorting check' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await sheet(page).getByRole('button', { name: 'Delete quiz' }).click();
+  // The list is read again when the tab opens, so the delete must have finished first.
+  await card(page, 'Sorting check').waitFor({ state: 'detached' });
   await page.getByRole('tab', { name: 'Deleted' }).click();
   await card(page, 'Sorting check').getByRole('button', { name: 'Erase forever' }).click();
   assert.equal(await sheet(page).getByRole('button', { name: 'Erase forever' }).isDisabled(), true);
@@ -935,6 +951,8 @@ for (const width of [320, 375, 768, 1280]) {
       const page = await context.newPage();
       page.errors = [];
       page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('response', (r) => r.status() === 429 && console.log(`429 ${new URL(r.url()).pathname} (${results.length} checks done)`));
+  page.on('request', (r) => r.url().includes('/api/') && (apiCalls += 1));
       const mode = `${dark ? 'dark' : 'light'}-${width}`;
       await page.goto(`${origin}/faculty`);
       await page.locator('.fc-closed li').first().waitFor();
@@ -1155,6 +1173,8 @@ for (const width of [320, 768, 1280]) {
       const page = await context.newPage();
       page.errors = [];
       page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('response', (r) => r.status() === 429 && console.log(`429 ${new URL(r.url()).pathname} (${results.length} checks done)`));
+  page.on('request', (r) => r.url().includes('/api/') && (apiCalls += 1));
       await page.goto(`${origin}/faculty/proctoring`);
       await page.locator('.pr-row').first().waitFor();
       await overflow(page);
@@ -1440,6 +1460,8 @@ for (const width of [320, 375, 768, 1280]) {
       const page = await context.newPage();
       page.errors = [];
       page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('response', (r) => r.status() === 429 && console.log(`429 ${new URL(r.url()).pathname} (${results.length} checks done)`));
+  page.on('request', (r) => r.url().includes('/api/') && (apiCalls += 1));
       await page.goto(`${origin}/faculty/settings`);
       await page.getByRole('switch', { name: 'Camera proctoring' }).click();
       await page.getByRole('switch', { name: 'Change password at first sign-in' }).click();
@@ -2263,6 +2285,8 @@ for (const width of [320, 375, 768, 1280]) {
       const page = await context.newPage();
       page.errors = [];
       page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('response', (r) => r.status() === 429 && console.log(`429 ${new URL(r.url()).pathname} (${results.length} checks done)`));
+  page.on('request', (r) => r.url().includes('/api/') && (apiCalls += 1));
       page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && page.errors.push(m.text()));
       await page.goto(`${origin}/faculty/classes`);
       await page.locator('.cl-card strong').first().waitFor();
@@ -2895,6 +2919,93 @@ await check('faculty: teams, a student profile with XP by hand, test cases, and 
   await db.query("UPDATE settings SET value = 'false' WHERE name = 'custom_xp'");
 });
 
+await check('labs: a timed lab, uploads and extra work, the live board, marks, more time and the report', async () => {
+  const page = await asFaculty(375);
+  await page.goto(`${origin}/faculty/labs`);
+  await page.getByRole('button', { name: 'New lab' }).click();
+  await sheet(page).getByLabel('Title').fill('Lab check · Loops');
+  await sheet(page).getByLabel('Year').selectOption({ label: 'Year 2' });
+  await sheet(page).getByLabel('Problem 1', { exact: true }).fill('Sum of digits');
+  await sheet(page).getByRole('button', { name: 'Add a problem' }).click();
+  await sheet(page).getByLabel('Problem 2', { exact: true }).fill('Reverse a number');
+  await overflow(page);
+  await shot(page, 'lab-new');
+  await sheet(page).getByRole('button', { name: 'Save lab' }).click();
+  await page.waitForURL(/\/faculty\/labs\/\d+$/);
+  const labId = Number(page.url().split('/').at(-1));
+  await page.getByText('Opens', { exact: false }).first().waitFor();
+  // It opens a little later; for the check it is opened now.
+  await db.query('UPDATE labs SET opens_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE id = ?', [labId]);
+
+  const student = await asStudent('22CS091', 375);
+  await student.getByText('Lab check · Loops is open').waitFor();
+  await student.getByRole('link', { name: /Lab check · Loops is open/ }).click();
+  await student.getByRole('button', { name: 'Lab check · Loops' }).click();
+  await student.getByRole('timer').waitFor();
+  await student.getByRole('button', { name: 'Upload screenshots: Sum of digits' }).click();
+  await sheet(student).locator('input[type=file]').setInputFiles(small);
+  await sheet(student).locator('.cd-thumbs li').waitFor();
+  await sheet(student).getByRole('button', { name: 'Send' }).click();
+  await sheet(student).waitFor({ state: 'detached' });
+  await student.getByText('Sent, being checked').waitFor();
+  await student.getByRole('tab', { name: /Extra/ }).click();
+  await student.getByRole('button', { name: 'Add extra work' }).click();
+  await sheet(student).locator('input[type=file]').setInputFiles(small);
+  await sheet(student).getByLabel('What is it?').fill('Also with a while loop');
+  await sheet(student).getByRole('button', { name: 'Send' }).click();
+  await sheet(student).waitFor({ state: 'detached' });
+  await student.getByText('Also with a while loop', { exact: false }).waitFor();
+  await overflow(student);
+  await shot(student, 'lab-student');
+
+  // The projector board: problems sent, never marks.
+  const board = await asFaculty(1280);
+  await board.goto(`${origin}/faculty/labs/${labId}/board`);
+  await board.locator('.lb-step.p1').getByText('Mohan Member').waitFor();
+  await board.locator('.lb-step.p1').getByText('1 of 2').waitFor();
+  await board.getByText('Mohan Member sent problem 1').waitFor();
+  await overflow(board);
+  await shot(board, 'lab-board');
+
+  await page.reload();
+  await page.getByRole('button', { name: /^To check 1/ }).click();
+  await overflow(page);
+  await shot(page, 'lab-status');
+  await page.locator('.lb-table').getByRole('button', { name: 'Mohan Member' }).click();
+  await sheet(page).getByLabel('Marks for Sum of digits').fill('8');
+  await sheet(page).getByRole('button', { name: 'Give marks' }).click();
+  await sheet(page).getByText('8 / 10').waitFor();
+  await sheet(page).getByText('1 of 1').waitFor(); // still in the list it was opened from
+  await sheet(page).getByText('Also with a while loop', { exact: false }).waitFor();
+  await overflow(page);
+  await shot(page, 'lab-review');
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  // The board still counts problems, not marks.
+  await board.reload();
+  await board.locator('.lb-step.p1').getByText('1 of 2').waitFor();
+  assert.equal(await board.getByText('8 / 10').count(), 0);
+
+  await page.getByRole('button', { name: 'More time' }).click();
+  await sheet(page).getByRole('button', { name: 'Give more time' }).click();
+  await page.getByText('The lab has more time').waitFor();
+  const [[{ closes }]] = await db.query('SELECT TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), closes_at) AS closes FROM labs WHERE id = ?', [labId]);
+  assert.ok(closes > 60, `closes in ${closes} minutes`);
+
+  await page.goto(`${origin}/faculty/labs`);
+  await page.getByRole('tab', { name: /^Review/ }).click();
+  await page.getByRole('button', { name: 'Marked' }).click();
+  await page.getByRole('button', { name: 'Mohan Member' }).waitFor();
+  await page.getByRole('tab', { name: 'Labs' }).click();
+  await page.getByRole('button', { name: 'Lab report' }).click();
+  await sheet(page).getByLabel('Year').selectOption({ label: 'Year 2' });
+  const [download] = await Promise.all([page.waitForEvent('download'), sheet(page).getByRole('button', { name: 'Download' }).click()]);
+  assert.match(download.suggestedFilename(), /^Labs till now · Year 2\.xlsx$/);
+  await done(student);
+  await done(board);
+  await done(page);
+  await db.query('DELETE FROM labs WHERE id = ?', [labId]);
+});
+
 // Last, as it replaces everything and signs everyone out.
 await check('faculty download a backup, lose data, and get all of it back from the file', async () => {
   const counts = async () => {
@@ -2916,11 +3027,35 @@ await check('faculty download a backup, lose data, and get all of it back from t
   const file = join(fileDir, '..', `e2e-${Date.now()}.zip`);
   await download.saveAs(file);
 
+  // The server loses a screenshot, as after an update with no disk: the page says so and puts it back.
+  const [[shotRow]] = await db.query('SELECT stored_name AS name FROM coding_shots WHERE stored_name IS NOT NULL ORDER BY id DESC LIMIT 1');
+  const lost = join(fileDir, 'coding', shotRow.name);
+  const original = readFileSync(lost);
+  rmSync(lost);
+  await page.reload();
+  await page.getByText(/missing on the server\. Put them back/).waitFor();
+  await overflow(page);
+  await shot(page, 'backup-missing');
+  await page.getByRole('tab', { name: 'Upload' }).click();
+  await overflow(page);
+  await shot(page, 'backup-modes');
+  await page.locator('#backup-file').setInputFiles(file);
+  const put = page.getByRole('button', { name: 'Put back 1 file' });
+  await put.waitFor();
+  await overflow(page);
+  await shot(page, 'backup-putback');
+  await put.click();
+  await page.getByRole('heading', { name: '1 file put back' }).waitFor();
+  await page.getByText('No file is missing now.', { exact: false }).waitFor();
+  assert.deepEqual(readFileSync(lost), original);
+  assert.deepEqual(await counts(), before);
+  await page.getByRole('button', { name: 'Choose another file' }).click();
+
   await db.query('DELETE FROM teams');
   await db.query('DELETE FROM tests');
   await db.query('DELETE FROM coding_problems');
 
-  await page.getByRole('tab', { name: 'Upload' }).click();
+  await page.getByRole('radio', { name: /Restore everything/ }).check();
   await page.locator('#backup-file').setInputFiles({ name: 'notes.zip', mimeType: 'application/zip', buffer: Buffer.from('not a backup') });
   await page.getByText(/This is not a usable backup/).waitFor();
   await page.locator('#backup-file').setInputFiles(file);

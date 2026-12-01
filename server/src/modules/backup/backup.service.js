@@ -1,5 +1,8 @@
 // Everything in the app as one file, and putting such a file back. Faculty only.
 //
+// Files can also be put back on their own, for a server whose disk is emptied at every update: only the
+// files the app still points to and no longer has are added. No row changes and no file is overwritten.
+//
 // Putting a backup back happens in three steps, so that nothing is lost:
 //  1. check: the upload is unpacked into a temporary folder and every part is checked against the manifest;
 //     the database is not touched.
@@ -11,7 +14,7 @@ import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ZipArchive } from 'archiver';
@@ -30,6 +33,14 @@ const BATCH_BYTES = 1_000_000;
 const BATCH_ROWS = 500;
 const LAST = 'last_backup_at';
 const AREAS = ['photos', 'files'];
+
+/** Where rows point to files. A row whose file was deleted on purpose is removed or has its name emptied. */
+const REFERENCES = [
+  { area: 'files', folder: 'coding/', sql: 'SELECT stored_name AS name FROM coding_shots WHERE stored_name IS NOT NULL' },
+  { area: 'files', folder: 'lab/', sql: 'SELECT stored_name AS name FROM lab_shots' },
+  { area: 'files', folder: '', sql: 'SELECT stored_name AS name FROM team_resources WHERE stored_name IS NOT NULL' },
+  { area: 'photos', folder: '', sql: 'SELECT file_name AS name FROM proctor_captures' },
+];
 
 /** What the screens count, worked out the same way from the file and from the database. */
 const COUNTS = [
@@ -142,6 +153,20 @@ export function backupService({ config, db, sessions }) {
     let bytes = 0;
     for (const path of await filesUnder(config.photoDir)) bytes += (await stat(join(config.photoDir, path))).size;
     return bytes;
+  }
+
+  /** The files the app points to and the files on the server, each as "area/path". */
+  async function fileState(connection) {
+    const wanted = new Set();
+    for (const { area, folder, sql } of REFERENCES) {
+      const [rows] = await connection.query(sql);
+      for (const row of rows) wanted.add(`${area}/${folder}${row.name}`);
+    }
+    const here = new Set();
+    for (const area of AREAS) {
+      for (const path of await filesUnder(folderOf(area))) here.add(`${area}/${path}`);
+    }
+    return { wanted, here, missing: [...wanted].filter((key) => !here.has(key)).length };
   }
 
   /* ---------- Download ---------- */
@@ -278,9 +303,11 @@ export function backupService({ config, db, sessions }) {
     const connection = await connect();
     let schema;
     let now;
+    let state;
     try {
       schema = await schemaOf(connection);
       now = await countsNow(connection);
+      state = await fileState(connection);
     } finally {
       await connection.end().catch(() => {});
     }
@@ -348,6 +375,8 @@ export function backupService({ config, db, sessions }) {
     }
 
     const fileNow = await filesNow();
+    const putBack = { inFile: files.size, here: 0, add: 0, unused: 0, missing: state.missing };
+    for (const key of files) putBack[state.here.has(key) ? 'here' : state.wanted.has(key) ? 'add' : 'unused'] += 1;
     return {
       manifest,
       later,
@@ -358,6 +387,7 @@ export function backupService({ config, db, sessions }) {
         youCanSignIn: you,
         counts: COUNTS.map(({ key, label }) => ({ key, label, file: tallies[key] ?? 0, now: now[key] })),
         files: { file: manifest.files.length, now: fileNow.count },
+        putBack,
       },
     };
   }
@@ -462,6 +492,17 @@ export function backupService({ config, db, sessions }) {
     }
   }
 
+  /** The checked upload this person is about to use, if it is still there and fresh. */
+  async function checkedUpload(user, id) {
+    if (busy) throw conflict('A backup is being checked or restored. Try again in a minute.');
+    if (!pending || pending.id !== id || pending.userId !== user.id) throw conflict('Choose the backup file again');
+    if (Date.now() - pending.at > PENDING_MS) {
+      await dropPending();
+      throw conflict('That check is more than 30 minutes old. Choose the backup file again.');
+    }
+    return pending;
+  }
+
   return {
     /** What the Download tab shows. */
     async summary() {
@@ -470,7 +511,9 @@ export function backupService({ config, db, sessions }) {
         const counts = await countsNow(connection);
         const [[last]] = await connection.query('SELECT value FROM settings WHERE name = ?', [LAST]);
         const files = await filesNow();
+        const { missing } = await fileState(connection);
         return {
+          missing,
           counts: COUNTS.map(({ key, label }) => ({ key, label, now: counts[key] })),
           files: files.count,
           fileBytes: files.bytes,
@@ -525,17 +568,50 @@ export function backupService({ config, db, sessions }) {
       if (pending && pending.userId === user.id && !busy) await dropPending();
     },
 
+    /** Step 3, files only: adds the checked backup's files that the app points to and no longer has. */
+    async putBack(user, body) {
+      const { dir, unpacked, manifest } = await checkedUpload(user, body?.id);
+      busy = true;
+      try {
+        const connection = await connect();
+        try {
+          const { wanted } = await fileState(connection);
+          let added = 0;
+          const problems = [];
+          for (const file of manifest.files) {
+            if (!wanted.has(`${file.area}/${file.path}`)) continue;
+            const target = join(folderOf(file.area), ...file.path.split('/'));
+            try {
+              const data = await readFile(join(unpacked, 'files', file.area, ...file.path.split('/')));
+              if (data.length !== file.bytes || sha256(data) !== file.sha256) throw new Error('it is damaged');
+              await mkdir(dirname(target), { recursive: true });
+              // "wx" never replaces a file that is there.
+              await writeFile(target, data, { flag: 'wx' });
+              added += 1;
+            } catch (error) {
+              if (error.code === 'EEXIST') continue;
+              // A half-written file would count as there and never be put back again.
+              await rm(target, { force: true }).catch(() => {});
+              problems.push(`${file.path}: ${error.message}`);
+              if (error.code === 'ENOSPC') break;
+            }
+          }
+          return { added, stillMissing: (await fileState(connection)).missing, problems: problems.slice(0, 5) };
+        } finally {
+          await connection.end().catch(() => {});
+        }
+      } finally {
+        busy = false;
+        pending = null;
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
+    },
+
     /** Step 3: replaces everything with the checked backup. */
     async restore(user, body) {
       if (body?.confirm !== 'RESTORE') throw v.bad('Type RESTORE to confirm');
-      if (busy) throw conflict('A backup is being checked or restored. Try again in a minute.');
-      if (!pending || pending.id !== body?.id || pending.userId !== user.id) throw conflict('Choose the backup file again');
-      if (Date.now() - pending.at > PENDING_MS) {
-        await dropPending();
-        throw conflict('That check is more than 30 minutes old. Choose the backup file again.');
-      }
+      const { dir, unpacked, later } = await checkedUpload(user, body?.id);
       busy = true;
-      const { dir, unpacked, later } = pending;
       const staged = [];
       try {
         // Checked again, in case anything changed on disk since.

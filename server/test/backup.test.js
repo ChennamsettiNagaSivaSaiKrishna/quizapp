@@ -120,10 +120,18 @@ async function seed({ db, config }) {
   await run("INSERT INTO coding_handles (user_id, handle, verified_handle) VALUES (?, 'ravi', 'ravi')", [ravi]);
   await run("INSERT INTO coding_shots (problem_id, user_id, position, stored_name, mime, bytes, file_hash) VALUES (?, ?, 0, '1-3-ff.png', 'image/png', 5, ?)", [problem, ravi, 'a'.repeat(64)]);
   await run('INSERT INTO user_revocations (user_id, token_version) VALUES (?, 0)', [faculty]);
+  const lab = await run("INSERT INTO labs (title, year, opens_at, closes_at, extra_ok, created_by) VALUES (?, 1, '2026-03-04 04:30:00', '2026-03-04 06:30:00', 1, ?)", [TEXT.slice(0, 60), faculty]);
+  await run('INSERT INTO lab_sections (lab_id, section_id) VALUES (?, ?)', [lab, section]);
+  const labProblem = await run('INSERT INTO lab_problems (lab_id, position, title, description, marks) VALUES (?, 0, ?, ?, 10)', [lab, 'Loops', TEXT]);
+  await run("INSERT INTO lab_extensions (lab_id, user_id, closes_at) VALUES (?, ?, '2026-03-04 06:45:00')", [lab, ravi]);
+  const labWork = await run("INSERT INTO lab_works (lab_id, problem_id, user_id, note, sent_at, status, marks, checked_by, checked_at) VALUES (?, ?, ?, ?, '2026-03-04 05:00:00', 'checked', 8, ?, UTC_TIMESTAMP())", [lab, labProblem, ravi, TEXT.slice(0, 100), faculty]);
+  await run("INSERT INTO lab_works (lab_id, user_id, note, sent_at) VALUES (?, ?, 'extra', '2026-03-04 05:10:00')", [lab, ravi]);
+  await run("INSERT INTO lab_shots (work_id, position, stored_name, mime, bytes) VALUES (?, 0, '1-3-aa.png', 'image/png', 4)", [labWork]);
 
   await put(config.photoDir, 'cap-1.jpg', Buffer.from([0xff, 0xd8, 0xff, 0x00]));
   await put(config.fileDir, '1-1-abc.pdf', Buffer.from('%PDF-1.4\n'));
   await put(config.fileDir, 'coding/1-3-ff.png', Buffer.from([1, 2, 3, 4, 5]));
+  await put(config.fileDir, 'lab/1-3-aa.png', Buffer.from([9, 8, 7, 6]));
   return { faculty, asha, ravi, section, quiz };
 }
 
@@ -200,7 +208,7 @@ describe('backup and restore', () => {
     for (const table of manifest.tables) {
       assert.deepEqual([...table.columns].sort(), columns.filter((row) => row.t === table.name).map((row) => row.c).sort(), table.name);
     }
-    assert.deepEqual(manifest.files.map((f) => `${f.area}/${f.path}`).sort(), ['files/1-1-abc.pdf', 'files/coding/1-3-ff.png', 'photos/cap-1.jpg']);
+    assert.deepEqual(manifest.files.map((f) => `${f.area}/${f.path}`).sort(), ['files/1-1-abc.pdf', 'files/coding/1-3-ff.png', 'files/lab/1-3-aa.png', 'photos/cap-1.jpg']);
   });
 
   test('students and visitors cannot reach it', async () => {
@@ -293,7 +301,7 @@ describe('backup and restore', () => {
     const res = await restore(faculty, checked.body.id);
     assert.equal(res.status, 200, res.text);
     assert.deepEqual(res.body.problems, []);
-    assert.deepEqual(res.body.files, { expected: 3, found: 3 });
+    assert.deepEqual(res.body.files, { expected: 4, found: 4 });
     for (const item of res.body.counts) assert.equal(item.found, item.expected, item.label);
     await unchanged();
 
@@ -402,6 +410,53 @@ describe('backup and restore', () => {
     } finally {
       await other.db.end();
     }
+  });
+
+  test('lost files are put back without touching any data', async () => {
+    const file = await download(faculty);
+    const { photoDir, fileDir } = main.config;
+    const screenshot = join(fileDir, 'coding', '1-3-ff.png');
+    const labShot = join(fileDir, 'lab', '1-3-aa.png');
+    const notes = join(fileDir, '1-1-abc.pdf');
+    const photo = join(photoDir, 'cap-1.jpg');
+    const wanted = [await readFile(screenshot), await readFile(photo), await readFile(labShot)];
+    // Work done after the backup must survive.
+    await main.db.execute('UPDATE user_xp SET xp = xp + 5');
+    await rm(screenshot);
+    await rm(photo);
+    await rm(labShot);
+    await writeFile(notes, 'changed since the backup');
+    const data = await snapshot(main.url);
+
+    assert.equal((await faculty.get('/api/backup')).body.missing, 3);
+    const checked = (await check(faculty, file)).body;
+    const { inFile, here, add, unused, missing } = checked.putBack;
+    assert.deepEqual([add, missing, here + add + unused], [3, 3, inFile]);
+
+    const done = await post(faculty, '/api/backup/files', { id: checked.id });
+    assert.equal(done.status, 200, done.text);
+    assert.deepEqual(done.body, { added: 3, stillMissing: 0, problems: [] });
+    assert.deepEqual([await readFile(screenshot), await readFile(photo), await readFile(labShot)], wanted);
+    assert.equal(await readFile(notes, 'utf8'), 'changed since the backup', 'a file that is there is never replaced');
+    assert.deepEqual(await snapshot(main.url), data, 'no row changed');
+    assert.equal((await faculty.get('/api/backup')).status, 200, 'still signed in');
+    assert.equal((await post(faculty, '/api/backup/files', { id: checked.id })).status, 409, 'the upload is used up');
+    await writeFile(notes, '%PDF-1.4\n');
+  });
+
+  test('a file the app no longer uses is not brought back', async () => {
+    const file = await download(faculty);
+    const { fileDir } = main.config;
+    const [[row]] = await main.db.query('SELECT * FROM team_resources LIMIT 1');
+    await main.db.execute('DELETE FROM team_resources WHERE id = ?', [row.id]);
+    await rm(join(fileDir, row.stored_name));
+    const checked = (await check(faculty, file)).body;
+    assert.deepEqual([checked.putBack.add, checked.putBack.unused >= 1], [0, true]);
+    assert.deepEqual((await post(faculty, '/api/backup/files', { id: checked.id })).body, { added: 0, stillMissing: 0, problems: [] });
+    await assert.rejects(readFile(join(fileDir, row.stored_name)), { code: 'ENOENT' });
+    const columns = Object.keys(row);
+    await main.db.query(`INSERT INTO team_resources (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`, Object.values(row));
+    await put(fileDir, row.stored_name, '%PDF-1.4\n');
   });
 
   test('the summary counts what is in the app', async () => {

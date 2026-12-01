@@ -9,6 +9,10 @@ import { ClassesPage } from './pages/classes/ClassesPage.jsx';
 import { SectionPage } from './pages/classes/SectionPage.jsx';
 import { CodingPage } from './pages/coding/CodingPage.jsx';
 import { Practice } from './pages/coding/Practice.jsx';
+import { Board } from './pages/labs/Board.jsx';
+import { Labs } from './pages/labs/Labs.jsx';
+import { LabStatus } from './pages/labs/LabStatus.jsx';
+import { StudentLab } from './pages/labs/StudentLab.jsx';
 import { More } from './pages/common.jsx';
 import { PeoplePage } from './pages/people/PeoplePage.jsx';
 import { ReviewPage } from './pages/proctoring/ReviewPage.jsx';
@@ -48,6 +52,8 @@ export function App() {
               <Route path="/change-password" element={<ChangePassword />} />
               <Route path="/" element={<HomeRedirect />} />
               <Route element={<RequireRole role="faculty" />}>
+                {/* The projector board fills the screen: no sidebar or bottom bar. */}
+                <Route path="/faculty/labs/:id/board" element={<Board />} />
                 <Route path="/faculty" element={<AppShell />}>
                   <Route index element={<Dashboard />} />
                   <Route path="quizzes" element={<QuizzesPage />} />
@@ -58,6 +64,8 @@ export function App() {
                   <Route path="teams" element={<TeamsPage />} />
                   <Route path="teams/:id" element={<TeamDetail />} />
                   <Route path="coding" element={<CodingPage />} />
+                  <Route path="labs" element={<Labs />} />
+                  <Route path="labs/:id" element={<LabStatus />} />
                   <Route path="leaderboard" element={<Standings />} />
                   <Route path="proctoring" element={<ReviewPage />} />
                   <Route path="reports" element={<ReportsPage />} />
@@ -80,6 +88,7 @@ export function App() {
                   <Route path="achievements" element={<Achievements />} />
                   <Route path="team" element={<MyTeam />} />
                   <Route path="coding" element={<Practice />} />
+                  <Route path="lab" element={<StudentLab />} />
                   <Route path="profile" element={<Profile />} />
                   <Route path="more" element={<More />} />
                   <Route path="*" element={<Navigate to="/student" replace />} />

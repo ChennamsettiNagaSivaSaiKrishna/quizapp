@@ -6,6 +6,7 @@ import { api } from '../../api/client.js';
 import { PageHeader } from '../../components/Page.jsx';
 import { ErrorNote } from '../../components/ui.jsx';
 import { Notice } from '../common.jsx';
+import { OpenLabCard } from '../labs/StudentLab.jsx';
 import { when } from '../quizzes/format.js';
 import { Stats } from '../rewards/Stats.jsx';
 import { Unlock } from '../rewards/Unlock.jsx';
@@ -53,6 +54,7 @@ export function Home() {
     <>
       <PageHeader title="Home" />
       <Notice />
+      <OpenLabCard />
       <ErrorNote>{error}</ErrorNote>
       {rewards && <Stats data={rewards} />}
       {quizzes && (
