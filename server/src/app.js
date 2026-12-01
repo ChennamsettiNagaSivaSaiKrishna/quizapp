@@ -7,6 +7,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { authMiddleware } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/errors.js';
+import { moved } from './middleware/moved.js';
 import { noStore, requireAppHeader, securityHeaders } from './middleware/security.js';
 import { proctorAssets } from './middleware/proctorAssets.js';
 import { authController } from './modules/auth/auth.controller.js';
@@ -87,6 +88,8 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
 
   app.use(securityHeaders(config));
   app.use(compression());
+  // A replaced site shows where to go and takes nothing more.
+  if (config.movedTo) app.use(moved(config));
 
   const api = express.Router();
   api.use(noStore);

@@ -32,6 +32,20 @@ function timeZoneOf(env) {
   return zone;
 }
 
+/** The new address of a site that has been replaced, or '' while this one is in use. */
+function movedToOf(env) {
+  const value = (env.MOVED_TO || '').trim();
+  if (!value) return '';
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    url = null;
+  }
+  if (url?.protocol !== 'https:') throw new Error('MOVED_TO must be an https:// address');
+  return url.href;
+}
+
 export function loadConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
   const databaseUrl = env.DATABASE_URL || env.MYSQL_URL;
@@ -59,6 +73,7 @@ export function loadConfig(env = process.env) {
     photoDir: folderOf(env, 'PHOTO_DIR', 'photos'),
     fileDir: folderOf(env, 'FILE_DIR', 'files'),
     timeZone: timeZoneOf(env),
+    movedTo: movedToOf(env),
     codeforcesApi: env.CODEFORCES_API || 'https://codeforces.com/api',
     codeforcesEveryMin: Number(env.CODEFORCES_EVERY_MIN || 60),
   };
