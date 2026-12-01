@@ -16,6 +16,7 @@ const LINES = [
   ['Team tasks', 'tasks'],
   ['Quizzes and results', 'quizzes', 'attempts'],
   ['Coding problems and solves', 'problems', 'solves'],
+  ['Labs and lab uploads', 'labs', 'labWorks'],
 ];
 
 // What can be done with a backup file.
@@ -25,6 +26,8 @@ const MODES = [
 ];
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`);
+
+const pickNumber = (counts, key) => counts.find((item) => item.key === key)?.now ?? 0;
 
 /** "133 · 1" for one column of one line. */
 function pick(counts, keys, column) {
@@ -71,13 +74,14 @@ function DownloadPanel({ summary, onDone }) {
 
   return (
     <section className="panel clay bk" aria-labelledby="bk-down">
-      {summary.missing > 0 && <p className="st-warn" role="status">{plural(summary.missing, 'file is', 'files are')} missing on the server. Put them back from an earlier backup on the Upload tab.</p>}
+      {summary.missing > 0 && <p className="st-warn" role="status">{plural(summary.missing, 'file is', 'files are')} missing on the server, <b>so a download made now will not have {summary.missing === 1 ? 'it' : 'them'}</b>. First put {summary.missing === 1 ? 'it' : 'them'} back from an earlier backup (Upload tab), then download.</p>}
       <h2 id="bk-down">Download everything</h2>
-      <p className="ex-note">One .zip file with all the app’s data: accounts and passwords, years and sections, teams with members, tasks, progress, topics, links, updates and comments, quizzes with questions, attempts and marks, coding problems, solves and screenshots, points, badges, streaks, settings and uploaded files.</p>
+      <p className="ex-note">One .zip file with all the app’s data: accounts and passwords, years and sections, teams with members, tasks, progress, topics, links, updates and comments, quizzes with questions, attempts and marks, coding problems, solves and screenshots, labs with their uploads and marks, points, badges, streaks, settings and uploaded files.</p>
       <table className="bk-table">
         <thead><tr><th scope="col">Now in the app</th><th scope="col"><span className="sr-only">How many</span></th></tr></thead>
         <tbody>
           {LINES.map(([label, ...keys]) => <tr key={label}><th scope="row">{label}</th><td>{pick(summary.counts, keys, 'now')}</td></tr>)}
+          <tr><th scope="row">Passwords</th><td>{plural(pickNumber(summary.counts, 'students') + pickNumber(summary.counts, 'faculty'), 'account')}, included</td></tr>
           <tr><th scope="row">Uploaded files</th><td>{summary.files}{summary.files ? ` (${size(summary.fileBytes)})` : ''}</td></tr>
           {summary.missing > 0 && <tr><th scope="row">Missing on the server</th><td className="no">{summary.missing}</td></tr>}
         </tbody>
@@ -86,6 +90,7 @@ function DownloadPanel({ summary, onDone }) {
       <ErrorNote>{error}</ErrorNote>
       <button type="button" className="btn btn-primary clay self-start" onClick={download} disabled={busy}><Download aria-hidden="true" />{busy ? 'Preparing…' : 'Download backup'}</button>
       <p className="ex-note">Download every day and before every update. Keep the older files too: a file lost before today’s backup is only in an older one.</p>
+      <p className="ex-note">To bring everything back on a new server: set it up (on Railway: DATABASE_URL, JWT_SECRET and DEFAULT_PASSWORD, which are not in the file), sign in, then Upload this file and choose Restore everything. People keep their passwords.</p>
       <p className="st-warn">The file holds students’ details and their coded passwords. Keep it somewhere private.</p>
     </section>
   );

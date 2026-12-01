@@ -87,7 +87,7 @@ export function Profile() {
   useEffect(() => {
     api('/profile').then((data) => {
       setDetails(data);
-      setForm({ email: data.email ?? '', phone: data.phone ?? '', anonymous: data.anonymous });
+      setForm({ email: data.email ?? '', phone: data.phone ?? '' });
     }).catch((err) => setError(err.message));
   }, []);
 
@@ -96,9 +96,9 @@ export function Profile() {
     setBusy(true);
     setError('');
     try {
-      const data = await api('/profile', { method: 'PATCH', body: student ? form : { email: form.email, phone: form.phone } });
+      const data = await api('/profile', { method: 'PATCH', body: form });
       setDetails(data);
-      setForm({ email: data.email ?? '', phone: data.phone ?? '', anonymous: data.anonymous });
+      setForm({ email: data.email ?? '', phone: data.phone ?? '' });
       toast('Saved your details');
     } catch (err) {
       setError(err.message);
@@ -119,7 +119,7 @@ export function Profile() {
     setSavingAvatar(false);
   };
 
-  const dirty = form && details && (form.email !== (details.email ?? '') || form.phone !== (details.phone ?? '') || form.anonymous !== details.anonymous);
+  const dirty = form && details && (form.email !== (details.email ?? '') || form.phone !== (details.phone ?? ''));
 
   return (
     <>
@@ -141,14 +141,6 @@ export function Profile() {
             <form className="form" onSubmit={save} noValidate>
               <Field label="Email" icon={Mail}><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} maxLength={190} autoComplete="email" /></Field>
               <Field label="Phone" icon={Phone}><input type="tel" className="mono" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={24} autoComplete="tel" /></Field>
-              {student && (
-                <div className="setting neu-in">
-                  <span><strong>Hide my name on leaderboards</strong><span className="eyebrow">Others see “Anonymous”. Faculty still see you.</span></span>
-                  <button type="button" className="switch neu-in" role="switch" aria-checked={form.anonymous} aria-label="Hide my name on leaderboards" onClick={() => setForm({ ...form, anonymous: !form.anonymous })}>
-                    <span className="knob clay" />
-                  </button>
-                </div>
-              )}
               <div className="row-actions">
                 <button type="submit" className="btn btn-primary clay" disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save changes'}</button>
               </div>

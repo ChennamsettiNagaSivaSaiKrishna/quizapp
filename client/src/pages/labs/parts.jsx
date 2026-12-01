@@ -47,3 +47,6 @@ export function StateTag({ lab, now }) {
 }
 
 export const WORK_TEXT = { sent: 'Sent, to check', checked: 'Marked', back: 'Sent back' };
+
+/** "18 / 30 + 4 extra": extra marks are added beside the problems' total. */
+export const scoreText = (total, max, extra) => `${total} / ${max}${extra ? ` + ${extra} extra` : ''}`;

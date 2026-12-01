@@ -14,6 +14,7 @@ const forbidden = (message) => new HttpError(403, 'forbidden', message);
 const HOUR = 3_600_000;
 export const PROBLEMS_MAX = 30;
 export const EXTRAS_MAX = 20;
+export const EXTRA_MARKS_MAX = 100;
 const LONGEST = 12 * HOUR;
 const wholeNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
 const later = (a, b) => (b && b > a ? b : a);
@@ -91,9 +92,16 @@ export function labsService({ db, model, store }) {
     const max = problems.reduce((sum, p) => sum + p.marks, 0);
     const byUser = new Map();
     for (const work of works) {
-      const row = byUser.get(work.userId) ?? { problems: {}, extras: 0, sent: 0, checked: 0, waiting: 0, total: 0, lastAt: null };
-      if (work.problemId === null) row.extras += 1;
-      else {
+      const row = byUser.get(work.userId) ?? { problems: {}, extras: 0, extraMarks: 0, extraWaiting: 0, sent: 0, checked: 0, waiting: 0, total: 0, lastAt: null };
+      if (work.problemId === null) {
+        row.extras += 1;
+        // Extra marks are kept apart from the problems' total.
+        if (work.status === 'checked') row.extraMarks += work.marks ?? 0;
+        else {
+          row.extraWaiting += 1;
+          row.waiting += 1;
+        }
+      } else {
         row.problems[work.problemId] = { id: work.id, status: work.status, marks: work.marks, sentAt: work.sentAt };
         if (work.status !== 'back') {
           row.sent += 1;
@@ -143,7 +151,7 @@ export function labsService({ db, model, store }) {
           const [[problem]] = await connection.execute('SELECT id FROM lab_problems WHERE id = ? AND lab_id = ?', [problemId, labId]);
           if (!problem) throw notFound('Problem');
           const [[work]] = await connection.execute('SELECT id, status FROM lab_works WHERE problem_id = ? AND user_id = ? FOR UPDATE', [problemId, user.id]);
-          if (work?.status === 'checked') throw conflict('Your faculty has already marked this one');
+          if (work?.status === 'checked') throw conflict('Your faculty has already checked this one');
           if (work) {
             workId = work.id;
             const [rows] = await connection.execute('SELECT stored_name AS name FROM lab_shots WHERE work_id = ?', [workId]);
@@ -258,32 +266,35 @@ export function labsService({ db, model, store }) {
         sections: sections.map(({ id: sid, name }) => ({ id: sid, name })),
         problems: problems.map(({ labId, ...p }) => p),
         students: students.map((s) => {
-          const row = byUser.get(s.id) ?? { problems: {}, extras: 0, sent: 0, checked: 0, waiting: 0, total: 0 };
+          const row = byUser.get(s.id) ?? { problems: {}, extras: 0, extraMarks: 0, sent: 0, checked: 0, waiting: 0, total: 0 };
           return {
             id: s.id, regId: s.regId, name: s.name, section: s.section, closesAt: later(lab.closesAt, s.ownClose),
-            works: row.problems, extras: row.extras, sent: row.sent, checked: row.checked, waiting: row.waiting, total: row.total,
+            works: row.problems, extras: row.extras, extraMarks: row.extraMarks, sent: row.sent, checked: row.checked, waiting: row.waiting, total: row.total,
           };
         }),
       };
     },
 
-    /** Faculty: one student's work in a lab, with the pictures. */
-    async studentWork(labId, userId) {
+    /** Faculty: everything sent in a lab, with the pictures, for the review. */
+    async works(labId) {
       await labOr404(labId);
-      const works = await model.works({ labIds: [labId], userId });
+      const works = await model.works({ labIds: [labId] });
       const shots = await model.shots(works.map((w) => w.id));
       return {
         items: works.map((w) => ({ ...w, shots: shots.filter((s) => s.workId === w.id).map((s) => s.id) })),
       };
     },
 
-    /** Faculty: marks for one problem's work (also changes earlier marks). */
+    /** Faculty: marks for a problem's work or a piece of extra work (also changes earlier marks). */
     async mark(by, workId, body) {
       const work = await model.work(workId);
-      if (!work || work.problemId === null) throw notFound('Work');
-      const [[problem]] = await db.execute('SELECT marks FROM lab_problems WHERE id = ?', [work.problemId]);
-      const given = Number(body?.marks);
-      if (!Number.isInteger(given) || given < 0 || given > problem.marks) throw v.bad(`Give 0 to ${problem.marks} marks`);
+      if (!work) throw notFound('Work');
+      // The same row is reused when a student sends again: never mark pictures the faculty has not seen.
+      if (body?.sentAt && new Date(body.sentAt).getTime() !== work.sentAt.getTime()) throw conflict('The student sent this again. Look at the new one, then give marks.');
+      let max = EXTRA_MARKS_MAX;
+      if (work.problemId !== null) [[{ marks: max }]] = await db.execute('SELECT marks FROM lab_problems WHERE id = ?', [work.problemId]);
+      const given = body?.marks === null || body?.marks === '' ? NaN : Number(body?.marks);
+      if (!Number.isInteger(given) || given < 0 || given > max) throw v.bad(`Give 0 to ${max} marks`);
       await db.execute("UPDATE lab_works SET status = 'checked', marks = ?, reason = NULL, checked_by = ?, checked_at = UTC_TIMESTAMP() WHERE id = ?", [given, by, workId]);
     },
 
@@ -300,7 +311,7 @@ export function labsService({ db, model, store }) {
       const lab = await labOr404(id);
       const [problems, students, works] = await Promise.all([model.problems([id]), model.students(id), model.works({ labIds: [id] })]);
       const { byUser } = tally(problems, works);
-      const shown = (s) => ({ name: s.anonymous ? 'Anonymous' : s.name, avatar: fromJson(s.avatar) ?? null });
+      const shown = (s) => ({ name: s.name, avatar: fromJson(s.avatar) ?? null });
       const position = new Map(problems.map((p, i) => [p.id, i + 1]));
       const people = new Map(students.map((s) => [s.id, s]));
       const rows = students.map((s) => {
@@ -347,7 +358,7 @@ export function labsService({ db, model, store }) {
             if (!members.has(s.id)) return [lab.id, null];
             const row = byUser.get(s.id);
             return [lab.id, row
-              ? { total: row.total, sent: row.sent, checked: row.checked, waiting: row.waiting, extras: row.extras,
+              ? { total: row.total, sent: row.sent, checked: row.checked, waiting: row.waiting, extras: row.extras, extraMarks: row.extraMarks, extraWaiting: row.extraWaiting,
                   marks: Object.fromEntries(Object.entries(row.problems).map(([pid, w]) => [pid, w.status === 'checked' ? w.marks : w.status])) }
               : { absent: true }];
           })),
@@ -355,7 +366,7 @@ export function labsService({ db, model, store }) {
       };
     },
 
-    /** Student: their labs with their own work. */
+    /** Student: their labs with their own work. Marks are for faculty only and are never sent here. */
     async mine(user) {
       const labs = await model.labsFor(user.id);
       const ids = labs.map((lab) => lab.id);
@@ -369,13 +380,11 @@ export function labsService({ db, model, store }) {
           const close = later(lab.closesAt, ownClose);
           const own = problems.filter((p) => p.labId === lab.id);
           const mineHere = works.filter((w) => w.labId === lab.id);
-          const { max, byUser } = tally(own, mineHere);
-          const row = byUser.get(user.id);
           return {
-            ...lab, closesAt: close, state: stateOf(lab, close, now), max, total: row?.total ?? 0, checked: row?.checked ?? 0,
-            problems: own.map(({ labId, ...p }) => {
+            ...lab, closesAt: close, state: stateOf(lab, close, now),
+            problems: own.map(({ labId, marks, ...p }) => {
               const work = mineHere.find((w) => w.problemId === p.id);
-              return { ...p, work: work && { status: work.status, marks: work.marks, reason: work.reason, note: work.note, sentAt: work.sentAt, shots: shotsOf(work.id) } };
+              return { ...p, work: work && { status: work.status, reason: work.reason, note: work.note, sentAt: work.sentAt, shots: shotsOf(work.id) } };
             }),
             extras: mineHere.filter((w) => w.problemId === null).map((w) => ({ id: w.id, note: w.note, sentAt: w.sentAt, shots: shotsOf(w.id) })),
           };

@@ -142,7 +142,8 @@ describe('leaderboard', () => {
     const give = { STU001: 90, STU002: 150, STU003: 90, STU004: 30, STU006: 300 };
     for (const [regId, xp] of Object.entries(give)) await db.execute('INSERT INTO user_xp (user_id, xp) VALUES (?, ?)', [ids[regId], xp]);
     await put(agents.STU003, '/api/achievements/shown', { badges: [] });
-    await agents.STU003.patch('/api/profile').set('X-Quiz-App', '1').send({ anonymous: true });
+    // A choice to hide the name, made before that was removed.
+    await db.execute('INSERT INTO user_profiles (user_id, anonymous) VALUES (?, 1) ON DUPLICATE KEY UPDATE anonymous = 1', [ids.STU003]);
   });
 
   test('equal XP is an equal place, a student sees only their own year, and your own row is always there', async () => {
@@ -158,19 +159,17 @@ describe('leaderboard', () => {
     assert.deepEqual([none.me.rank, none.me.xp, none.items.some((row) => row.me)], [null, 0, false]);
   });
 
-  test('anonymous students are masked in the answer itself, except to themselves', async () => {
+  test('everyone is shown by name, also someone who once chose to hide it', async () => {
     const seen = await agents.STU001.get('/api/leaderboard');
-    assert.doesNotMatch(seen.text, /STU003/);
-    const hidden = seen.body.items.find((row) => row.anonymous);
-    assert.deepEqual([hidden.name, hidden.regId, hidden.year, hidden.avatar, hidden.badges], [null, null, null, null, []]);
-    assert.ok(seen.body.items.every((row) => row.id === undefined));
-    const own = await board('STU003');
-    assert.deepEqual([own.me.name, own.me.anonymous, own.items.find((row) => row.me).regId], ['Test STU003', true, 'STU003']);
+    const other = seen.body.items.find((row) => row.regId === 'STU003');
+    assert.deepEqual([other.name, other.me], ['Test STU003', false]);
+    assert.ok(seen.body.items.every((row) => row.id === undefined && row.anonymous === undefined));
+    assert.equal((await agents.STU003.patch('/api/profile').set('X-Quiz-App', '1').send({ anonymous: true })).status, 400);
   });
 
-  test('faculty see real names, and a search keeps the true place', async () => {
+  test('faculty can search, and a search keeps the true place', async () => {
     const list = (await faculty.get('/api/leaderboard')).body;
-    assert.ok(list.items.some((row) => row.regId === 'STU003' && row.anonymous));
+    assert.ok(list.items.some((row) => row.regId === 'STU003'));
     const found = (await faculty.get('/api/leaderboard?search=stu004')).body;
     assert.deepEqual(found.items.map((row) => [row.regId, row.rank]), [['STU004', 5]]);
     assert.deepEqual((await faculty.get('/api/leaderboard?year=3')).body.items.map((row) => [row.regId, row.rank]), [['STU006', 1]]);
@@ -210,14 +209,13 @@ describe('one quiz', () => {
     assert.equal((await faculty.get(`/api/my-quizzes/${shown}/ranking`)).status, 403);
   });
 
-  test('once closed: score then time, one place each, anonymous masked, topper earned', async () => {
+  test('once closed: score then time, one place each, everyone named, topper earned', async () => {
     await close(shown);
     assert.equal((await agents.STU001.get(`/api/my-quizzes/${shown}`)).body.ranking, true);
     const res = await ranking('STU001', shown);
     assert.equal(res.status, 200, res.text);
     assert.deepEqual(res.body.items.map((row) => [row.rank, row.score]), [[1, 5], [2, 5], [3, 4], [4, 2], [5, 0]]);
-    assert.deepEqual([res.body.items[0].anonymous, res.body.items[0].name, res.body.me.rank], [true, null, 3]);
-    assert.doesNotMatch(res.text, /STU003/);
+    assert.deepEqual([res.body.items[0].name, res.body.items[0].regId, res.body.me.rank], ['Test STU003', 'STU003', 3]);
     assert.equal(badge(await achievements('STU003'), 'topper').tier, 1);
     assert.equal(badge(await achievements('STU002'), 'topper').tier, 0);
   });

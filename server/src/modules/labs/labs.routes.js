@@ -32,7 +32,7 @@ export function labRoutes(labs) {
   });
   router.post('/:id/extend', async (req, res) => res.json(await labs.extend(id(req), req.body)));
   router.get('/:id/board', async (req, res) => res.json(await labs.board(id(req))));
-  router.get('/:id/students/:userId', async (req, res) => res.json(await labs.studentWork(id(req), v.id(req.params.userId, 'Student'))));
+  router.get('/:id/works', async (req, res) => res.json(await labs.works(id(req))));
   return router;
 }
 

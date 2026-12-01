@@ -9,14 +9,14 @@ export function profileRoutes(db, sessions) {
 
   const load = async (userId) => {
     const [[row]] = await db.execute(
-      `SELECT u.reg_id AS regId, u.name, u.role, u.year, s.name AS section, p.email, p.phone, p.avatar, p.anonymous
+      `SELECT u.reg_id AS regId, u.name, u.role, u.year, s.name AS section, p.email, p.phone, p.avatar
          FROM users u
          LEFT JOIN user_profiles p ON p.user_id = u.id
          LEFT JOIN sections s ON s.id = u.section_id
         WHERE u.id = ?`,
       [userId],
     );
-    return { ...row, avatar: fromJson(row.avatar), anonymous: Boolean(row.anonymous) };
+    return { ...row, avatar: fromJson(row.avatar) };
   };
 
   router.get('/', async (req, res) => {
@@ -32,7 +32,6 @@ export function profileRoutes(db, sessions) {
       const avatar = readAvatar(body.avatar);
       columns.avatar = avatar ? JSON.stringify(avatar) : null;
     }
-    if ('anonymous' in body) columns.anonymous = v.bool(body.anonymous, 'Anonymous') ? 1 : 0;
     const names = Object.keys(columns); // from the list above, never from the request
     if (!names.length) throw v.bad('Nothing to change');
     const values = names.map((name) => columns[name]);

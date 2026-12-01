@@ -1,4 +1,5 @@
-// Students: their labs; while one is open, screenshots for each problem and any extra work.
+// Students: their labs; while one is open, screenshots for each problem and any extra work. Marks are the
+// faculty's own: none are sent to this screen.
 import { ArrowLeft, FlaskConical, ImagePlus, Send, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -86,18 +87,19 @@ function Pictures({ ids }) {
 }
 
 function workTag(p) {
-  if (!p.work) return <Tag>{p.marks} marks</Tag>;
-  if (p.work.status === 'checked') return <Tag kind="good">{p.work.marks} / {p.marks}</Tag>;
+  if (!p.work) return <Tag>Not sent</Tag>;
+  if (p.work.status === 'checked') return <Tag kind="good">Checked</Tag>;
   if (p.work.status === 'back') return <Tag kind="bad">Sent back</Tag>;
-  return <Tag kind="warn">Sent, being checked</Tag>;
+  return <Tag kind="warn">Sent</Tag>;
 }
+
+const sentCount = (lab) => lab.problems.filter((p) => p.work && p.work.status !== 'back').length;
 
 function LabView({ lab, now, onBack, onChange }) {
   const [tab, setTab] = useState('problems');
   const [sending, setSending] = useState(null);
   const open = lab.state === 'open' && new Date(lab.closesAt).getTime() > now;
-  const sent = lab.problems.filter((p) => p.work && p.work.status !== 'back').length;
-  const waiting = lab.problems.filter((p) => p.work?.status === 'sent').length;
+  const sent = sentCount(lab);
 
   return (
     <>
@@ -107,7 +109,7 @@ function LabView({ lab, now, onBack, onChange }) {
       {!open && lab.state !== 'upcoming' && (
         <div className="panel clay lb-timer closed">
           <div><strong>The lab closed at {at(lab.closesAt)}</strong><small>Uploads are no longer accepted.</small></div>
-          <div className="lb-score"><b>{lab.total} / {lab.max}</b><small>{plural(lab.checked, 'marked')} · {waiting} waiting · {lab.problems.length - sent} not sent</small></div>
+          <small>{sent} of {lab.problems.length} sent</small>
         </div>
       )}
       <div className="tabs neu-in" role="tablist" aria-label="Lab">
@@ -181,7 +183,7 @@ export function StudentLab() {
               </div>
               <div className="lb-line-end">
                 <StateTag lab={l} now={now} />
-                {l.state === 'closed' && <small>{l.total} / {l.max}</small>}
+                {l.state === 'closed' && <small>{sentCount(l)} of {l.problems.length} sent</small>}
               </div>
             </div>
           ))}

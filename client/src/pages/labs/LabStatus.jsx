@@ -7,9 +7,9 @@ import { RowMenu } from '../../components/Menu.jsx';
 import { PageHeader } from '../../components/Page.jsx';
 import { Sheet, SheetActions } from '../../components/Sheet.jsx';
 import { ErrorNote, Field, plural } from '../../components/ui.jsx';
-import { clock, span, useNow } from './parts.jsx';
+import { clock, scoreText, span, useNow } from './parts.jsx';
 import { LabForm } from './LabForm.jsx';
-import { ExtendSheet, ReportSheet, StudentReview } from './Sheets.jsx';
+import { ExtendSheet, ReportSheet } from './Sheets.jsx';
 
 const FILTERS = [
   ['all', 'All', () => true],
@@ -27,7 +27,6 @@ export function LabStatus() {
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   const [section, setSection] = useState('');
-  const [open, setOpen] = useState(null);
   const [sheet, setSheet] = useState('');
   const [error, setError] = useState('');
   const now = useNow();
@@ -38,9 +37,9 @@ export function LabStatus() {
   // While it runs, the numbers keep up by themselves.
   useEffect(() => {
     if (lab?.state !== 'open') return undefined;
-    const timer = setInterval(() => document.visibilityState === 'visible' && !open && !sheet && load(), 10_000);
+    const timer = setInterval(() => document.visibilityState === 'visible' && !sheet && load(), 10_000);
     return () => clearInterval(timer);
-  }, [lab?.state, load, open, sheet]);
+  }, [lab?.state, load, sheet]);
 
   if (!lab) return <><PageHeader title="Lab" /><ErrorNote>{error}</ErrorNote></>;
   const left = new Date(lab.closesAt).getTime() - now;
@@ -50,6 +49,7 @@ export function LabStatus() {
   const rows = lab.students.filter((s) => FILTERS.find(([key]) => key === filter)[2](s, lab)
     && (!section || s.section === section) && (!text || s.name.toLowerCase().includes(text) || s.regId.toLowerCase().includes(text)));
 
+  const review = (studentId) => navigate(`/faculty/labs?review=${lab.id}&student=${studentId}`);
   const remove = async () => {
     try {
       await api(`/labs/${lab.id}`, { method: 'DELETE' });
@@ -95,25 +95,24 @@ export function LabStatus() {
             <thead><tr><th scope="col">Student</th>{lab.problems.map((p, i) => <th key={p.id} scope="col" title={p.title}>P{i + 1}</th>)}<th scope="col">Extra</th><th scope="col">Marks</th></tr></thead>
             <tbody>
               {rows.map((s) => (
-                <tr key={s.id} onClick={() => setOpen(s.id)} data-tap>
-                  <th scope="row"><button type="button" className="tm-link" onClick={() => setOpen(s.id)}>{s.name}</button><small>{s.regId}{s.section ? ` · ${s.section}` : ''}</small></th>
+                <tr key={s.id} onClick={() => review(s.id)} data-tap>
+                  <th scope="row"><button type="button" className="tm-link" onClick={() => review(s.id)}>{s.name}</button><small>{s.regId}{s.section ? ` · ${s.section}` : ''}</small></th>
                   {lab.problems.map((p) => {
                     const w = s.works[p.id];
                     const [mark, kind] = w ? MARK[w.status] : ['○', 'n'];
                     return <td key={p.id} className={`lb-d ${kind}`} aria-label={w ? `${p.title}: ${w.status}` : `${p.title}: nothing yet`}>{w?.status === 'checked' ? w.marks : mark}</td>;
                   })}
                   <td>{s.extras || ''}</td>
-                  <td>{s.total} / {lab.max}</td>
+                  <td>{scoreText(s.total, lab.max, s.extraMarks)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         {!rows.length && <p className="ex-note">No one matches.</p>}
-        <p className="ex-note"><span className="lb-d c">7</span> marks given · <span className="lb-d s">●</span> sent, to check · <span className="lb-d b">↩</span> sent back · <span className="lb-d n">○</span> nothing yet. Tap a student to give marks.</p>
+        <p className="ex-note"><span className="lb-d c">7</span> marks given · <span className="lb-d s">●</span> sent, to check · <span className="lb-d b">↩</span> sent back · <span className="lb-d n">○</span> nothing yet. Tap a student to review and give marks.</p>
       </section>
 
-      {open && <StudentReview lab={lab} studentId={open} order={rows.map((s) => s.id)} onMove={setOpen} onClose={() => setOpen(null)} onChanged={load} />}
       {sheet === 'extend' && <ExtendSheet lab={lab} onClose={() => setSheet('')} onDone={() => { setSheet(''); load(); }} />}
       {sheet === 'edit' && <LabForm lab={lab} onClose={() => setSheet('')} onSaved={(data) => { setLab(data); setSheet(''); }} />}
       {sheet === 'report' && <ReportSheet labs={[{ ...lab, state: lab.state }]} start={lab} onClose={() => setSheet('')} />}

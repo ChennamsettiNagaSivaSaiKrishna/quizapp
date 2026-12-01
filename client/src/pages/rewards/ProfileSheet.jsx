@@ -70,7 +70,7 @@ export function ProfileSheet({ studentId, onClose, onChanged }) {
       {data && (
         <div className="rw-profile">
           <p className="ex-note">
-            {[data.regId, data.section || (data.year ? `Year ${data.year}` : ''), data.team ? `Team ${data.team}` : '', `Level ${data.level}`, data.anonymous ? 'anonymous to students' : ''].filter(Boolean).join(' · ')}
+            {[data.regId, data.section || (data.year ? `Year ${data.year}` : ''), data.team ? `Team ${data.team}` : '', `Level ${data.level}`].filter(Boolean).join(' · ')}
           </p>
           <ul className="rw-facts">
             <li><strong>{number(data.xp)}</strong><small>XP</small></li>

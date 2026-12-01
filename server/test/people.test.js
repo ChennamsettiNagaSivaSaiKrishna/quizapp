@@ -226,17 +226,17 @@ describe('own profile', () => {
     for (const style of Object.keys(CLIENT_STYLES)) assert.equal(readAvatar(withStyle(style)).style, style);
   });
 
-  test('a person edits only their contact details, avatar and anonymity', async () => {
+  test('a person edits only their contact details and avatar', async () => {
     await db.query("UPDATE users SET must_change_password = 0 WHERE reg_id = '22CS001'");
     const me = await signedIn(app, '22CS001', DEFAULT);
     const avatar = { style: 'buddy', color: 'teal', eyes: 'glasses', mouth: 'smile', hat: 'cap' };
-    const res = await patch(me, '/api/profile', { email: 'new@example.com', phone: '+91 98765-00000', avatar, anonymous: true, name: 'Hacker', role: 'faculty', year: 4 });
+    const res = await patch(me, '/api/profile', { email: 'new@example.com', phone: '+91 98765-00000', avatar, name: 'Hacker', role: 'faculty', year: 4 });
     assert.equal(res.status, 200);
-    assert.deepEqual([res.body.name, res.body.role, res.body.year, res.body.phone, res.body.anonymous], ['Riya Kulkarni', 'student', 2, '+919876500000', true]);
+    assert.deepEqual([res.body.name, res.body.role, res.body.year, res.body.phone], ['Riya Kulkarni', 'student', 2, '+919876500000']);
     assert.deepEqual(res.body.avatar, avatar);
     assert.deepEqual((await me.get('/api/auth/me')).body.user.avatar, avatar);
 
-    for (const wrong of [{ avatar: { ...avatar, color: '<script>' } }, { avatar: 'x' }, { avatar: { ...avatar, style: 'toString' } }, { avatar: { style: 'animal', color: 'teal', kind: 'dragon' } }, { anonymous: 'yes' }, { email: 'a@b' }, {}]) {
+    for (const wrong of [{ avatar: { ...avatar, color: '<script>' } }, { avatar: 'x' }, { avatar: { ...avatar, style: 'toString' } }, { avatar: { style: 'animal', color: 'teal', kind: 'dragon' } }, { anonymous: true }, { email: 'a@b' }, {}]) {
       assert.equal((await patch(me, '/api/profile', wrong)).status, 400, JSON.stringify(wrong));
     }
     assert.equal((await patch(me, '/api/profile', { avatar: null })).body.avatar, null);

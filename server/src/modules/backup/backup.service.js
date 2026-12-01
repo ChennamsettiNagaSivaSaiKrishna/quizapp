@@ -53,6 +53,8 @@ const COUNTS = [
   { key: 'attempts', label: 'Finished quiz attempts', table: 'test_attempts', where: 'submitted_at IS NOT NULL', test: (r) => r.submitted_at !== null },
   { key: 'problems', label: 'Coding problems', table: 'coding_problems' },
   { key: 'solves', label: 'Coding problems solved', table: 'coding_solves', where: "status = 'solved'", test: (r) => r.status === 'solved' },
+  { key: 'labs', label: 'Labs', table: 'labs' },
+  { key: 'labWorks', label: 'Lab uploads', table: 'lab_works' },
 ];
 
 const bad = (message) => new HttpError(400, 'bad_backup', message);

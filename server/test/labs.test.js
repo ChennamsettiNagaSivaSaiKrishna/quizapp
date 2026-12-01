@@ -26,6 +26,7 @@ const mine = async (regId) => (await agents[regId].get('/api/lab')).body;
 const send = (regId, labId, problemId, words = 'shot', note) => post(agents[regId], `/api/lab/${labId}/problems/${problemId}`, { pictures: [png(words)], note });
 const extra = (regId, labId, words = 'extra') => post(agents[regId], `/api/lab/${labId}/extra`, { pictures: [png(words)], note: 'Tried a while loop' });
 const detail = async (labId) => (await faculty.get(`/api/labs/${labId}`)).body;
+const worksOf = async (labId) => (await faculty.get(`/api/labs/${labId}/works`)).body.items;
 const filesNow = async () => (await readdir(join(main.config.fileDir, 'lab')).catch(() => [])).sort();
 const setTimes = (labId, opens, closes) => db.execute('UPDATE labs SET opens_at = ?, closes_at = ? WHERE id = ?', [new Date(Date.now() + opens), new Date(Date.now() + closes), labId]);
 
@@ -110,7 +111,7 @@ describe('labs', () => {
     assert.equal((await post(faculty, `/api/labs/works/${work('STU1', p1.id).id}/marks`, { marks: 11 })).status, 400);
     assert.equal((await post(faculty, `/api/labs/works/${work('STU1', p1.id).id}/marks`, { marks: 8 })).status, 204);
     assert.equal((await post(agents.STU1, `/api/labs/works/${work('STU1', p1.id).id}/marks`, { marks: 10 })).status, 403);
-    assert.match((await send('STU1', made.id, p1.id)).body.message, /already marked/);
+    assert.match((await send('STU1', made.id, p1.id)).body.message, /already checked/);
     assert.equal((await post(faculty, `/api/labs/works/${work('STU2', p1.id).id}/back`, { reason: 'Output missing' })).status, 204);
     const back = (await mine('STU2')).items.find((l) => l.id === made.id).problems[0].work;
     assert.deepEqual([back.status, back.reason], ['back', 'Output missing']);
@@ -118,7 +119,7 @@ describe('labs', () => {
     status = await detail(made.id);
     assert.deepEqual(status.students.map((s) => [s.regId, s.sent, s.checked, s.waiting, s.total]), [['STU1', 1, 1, 0, 8], ['STU2', 1, 0, 1, 0], ['STU3', 0, 0, 0, 0]]);
     const me = (await mine('STU1')).items.find((l) => l.id === made.id);
-    assert.deepEqual([me.total, me.max, me.problems[1].work], [8, 15, undefined]);
+    assert.deepEqual([me.problems[0].work.status, me.problems[1].work], ['checked', undefined]);
 
     // A problem with work cannot be removed; lowering its marks lowers marks above it.
     const keep = { title: made.title, year: 2, opensAt: made.opensAt, closesAt: made.closesAt };
@@ -128,7 +129,46 @@ describe('labs', () => {
     assert.equal(changed.body.students.find((s) => s.regId === 'STU1').total, 6);
   });
 
-  test('the board ranks by problems sent, never by marks, and hides anonymous names', async () => {
+  test('students are never sent a mark, a total or what a problem is worth', async () => {
+    const made = (await lab()).body;
+    const p = made.problems[0].id;
+    await send('STU1', made.id, p);
+    await extra('STU1', made.id);
+    for (const work of await worksOf(made.id)) assert.equal((await post(faculty, `/api/labs/works/${work.id}/marks`, { marks: 7 })).status, 204);
+    const answers = [await mine('STU1'), (await send('STU1', made.id, made.problems[1].id)).body, (await extra('STU1', made.id)).body];
+    for (const answer of answers) assert.doesNotMatch(JSON.stringify(answer), /"(marks|max|total|checked|extraMarks)":/);
+  });
+
+  test('extra work gets its own marks, added beside the total; a resent upload is not marked unseen', async () => {
+    const made = (await lab()).body;
+    const p = made.problems[0].id;
+    await send('STU1', made.id, p);
+    await extra('STU1', made.id);
+    const sent = await worksOf(made.id);
+    const piece = sent.find((w) => w.problemId === null);
+    assert.equal(piece.shots.length, 1);
+    const give = (work, marks, sentAt = work.sentAt) => post(faculty, `/api/labs/works/${work.id}/marks`, { marks, sentAt });
+    const me = async () => (await detail(made.id)).students.find((s) => s.regId === 'STU1');
+    assert.deepEqual([(await me()).waiting, (await me()).extraMarks], [2, 0]);
+    assert.equal((await faculty.get('/api/labs')).body.items.find((l) => l.id === made.id).toCheck, 2, 'extra work waits too');
+    for (const bad of [-1, 101, 2.5, '', null]) assert.equal((await give(piece, bad)).status, 400, String(bad));
+    assert.equal((await give(piece, 40)).status, 204);
+    assert.equal((await post(agents.STU1, `/api/labs/works/${piece.id}/marks`, { marks: 100 })).status, 403);
+    assert.deepEqual([(await me()).total, (await me()).extraMarks, (await me()).waiting], [0, 40, 1]);
+    assert.equal((await post(faculty, `/api/labs/works/${piece.id}/back`, { reason: 'no' })).status, 404, 'extra work is not sent back');
+
+    const old = sent.find((w) => w.problemId === p);
+    await new Promise((done) => setTimeout(done, 1100));
+    await send('STU1', made.id, p, 'newer');
+    assert.match((await give(old, 10)).body.message, /sent this again/);
+    assert.equal((await give((await worksOf(made.id)).find((w) => w.problemId === p), 10)).status, 204);
+    const report = (await faculty.get(`/api/labs/report?year=2&labs=${made.id}`)).body;
+    const row = report.students.find((s) => s.regId === 'STU1').labs[made.id];
+    assert.deepEqual([row.total, row.extraMarks, row.extraWaiting], [10, 40, 0]);
+    assert.equal((await agents.STU1.get(`/api/labs/${made.id}/works`)).status, 403);
+  });
+
+  test('the board ranks by problems sent, never by marks, with everyone by name', async () => {
     const made = (await lab({ problems: [{ title: 'a' }, { title: 'b' }, { title: 'c' }] })).body;
     const [a, b, c] = made.problems.map((p) => p.id);
     await send('STU2', made.id, a);
@@ -140,11 +180,12 @@ describe('labs', () => {
     // High marks for STU3 change nothing on the board.
     const work = (await detail(made.id)).students.find((s) => s.regId === 'STU3').works[a];
     await post(faculty, `/api/labs/works/${work.id}/marks`, { marks: 10 });
+    // A choice to hide the name, made before that was removed, changes nothing.
     await db.execute('INSERT INTO user_profiles (user_id, anonymous) VALUES (?, 1)', [ids.STU1]);
     const board = (await faculty.get(`/api/labs/${made.id}/board`)).body;
-    assert.deepEqual(board.students.map((s) => [s.name, s.sent]), [['Test STU2', 2], ['Anonymous', 2], ['Test STU3', 1]], 'STU2 reached 2 first');
+    assert.deepEqual(board.students.map((s) => [s.name, s.sent]), [['Test STU2', 2], ['Test STU1', 2], ['Test STU3', 1]], 'STU2 reached 2 first');
     assert.equal(JSON.stringify(board).includes('"marks"'), false);
-    assert.deepEqual([board.state, board.problems, board.feed[0].name, board.feed[0].problem], ['open', 3, 'Anonymous', 2]);
+    assert.deepEqual([board.state, board.problems, board.feed[0].name, board.feed[0].problem], ['open', 3, 'Test STU1', 2]);
     assert.equal((await agents.STU1.get(`/api/labs/${made.id}/board`)).status, 403);
     await db.execute('DELETE FROM user_profiles WHERE user_id = ?', [ids.STU1]);
     void c;

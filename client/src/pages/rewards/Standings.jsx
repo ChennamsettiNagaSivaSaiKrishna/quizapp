@@ -1,4 +1,4 @@
-// The XP ranking for faculty: real names, year and section filters, search and export, every team, and
+// The XP ranking for faculty: year and section filters, search and export, every team, and
 // each student's profile a tap away.
 import { ChevronDown, Download, Filter, Search, Trophy, UsersRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -52,7 +52,6 @@ export const standingDetail = (item) => [
   item.year ? `year ${item.year}${item.section ? ` ${item.section}` : ''}` : '',
   `level ${item.level}`,
   item.solved !== undefined ? plural(item.solved, 'problem') + ' solved' : '',
-  item.anonymous ? 'anonymous to students' : '',
 ].filter(Boolean).join(' · ');
 
 const number = (value) => value.toLocaleString('en-IN');

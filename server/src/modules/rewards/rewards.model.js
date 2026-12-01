@@ -111,12 +111,12 @@ export function rewardsModel(db) {
 
     /**
      * One page of the XP ranking. Equal XP is an equal place. Ranks are worked out before any search,
-     * so a searched student keeps their true place. Anonymous students tied on XP are in no telling order.
+     * so a searched student keeps their true place.
      */
     async ranking({ year = null, sectionId = null, search = '', limit, offset }) {
       const { where, params: scope } = narrowed({ year, sectionId });
       const inner = `
-        SELECT u.id, u.reg_id AS regId, u.name, u.year, ${SECTION}, x.xp, p.avatar, COALESCE(p.anonymous, 0) AS anonymous, ${SOLVED},
+        SELECT u.id, u.reg_id AS regId, u.name, u.year, ${SECTION}, x.xp, p.avatar, ${SOLVED},
                RANK() OVER (ORDER BY x.xp DESC) AS place
           FROM user_xp x JOIN users u ON u.id = x.user_id LEFT JOIN user_profiles p ON p.user_id = u.id ${WITH_SECTION}
          WHERE ${where}`;
@@ -124,12 +124,12 @@ export function rewardsModel(db) {
       const params = [...scope, ...(search ? [likeText(search), likeText(search)] : [])];
       const [rows] = await db.execute(
         `SELECT r.* FROM (${inner}) r ${found}
-          ORDER BY r.place, r.anonymous, IF(r.anonymous = 1, CRC32(CONCAT('tie', r.id)), 0), r.name, r.id
+          ORDER BY r.place, r.name, r.id
           LIMIT ? OFFSET ?`,
         [...params, String(limit), String(offset)],
       );
       const [[count]] = await db.execute(`SELECT COUNT(*) AS n FROM (${inner}) r ${found}`, params);
-      return { rows: rows.map((row) => ({ ...row, place: Number(row.place), solved: Number(row.solved), anonymous: Boolean(Number(row.anonymous)) })), total: Number(count.n) };
+      return { rows: rows.map((row) => ({ ...row, place: Number(row.place), solved: Number(row.solved) })), total: Number(count.n) };
     },
 
     /** The teams of a section, or of a year's sections, with their members' XP added up. */
@@ -214,24 +214,24 @@ export function rewardsModel(db) {
     /** One student's own facts for their row. */
     async person(userId) {
       const [[row]] = await db.execute(
-        `SELECT u.id, u.reg_id AS regId, u.name, u.year, u.role, ${SECTION}, p.avatar, COALESCE(p.anonymous, 0) AS anonymous, ${SOLVED},
+        `SELECT u.id, u.reg_id AS regId, u.name, u.year, u.role, ${SECTION}, p.avatar, ${SOLVED},
                 (SELECT t.name FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = u.id) AS team
            FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id ${WITH_SECTION} WHERE u.id = ? AND u.deleted_at IS NULL`,
         [userId],
       );
-      return row && { ...row, solved: Number(row.solved), anonymous: Boolean(Number(row.anonymous)) };
+      return row && { ...row, solved: Number(row.solved) };
     },
 
     /** The counted attempt of everyone who finished a quiz, best first: one place each. */
     async quizRanking(quizId) {
       const [rows] = await db.execute(
-        `SELECT u.id, u.name, u.reg_id AS regId, u.year, p.avatar, COALESCE(p.anonymous, 0) AS anonymous, a.score, a.total, ${micros('a')} AS micros
+        `SELECT u.id, u.name, u.reg_id AS regId, u.year, p.avatar, a.score, a.total, ${micros('a')} AS micros
            FROM test_attempts a JOIN users u ON u.id = a.user_id LEFT JOIN user_profiles p ON p.user_id = u.id
           WHERE a.test_id = ? AND a.counted = 1 AND u.deleted_at IS NULL
           ORDER BY a.score DESC, micros, a.submitted_at, a.id`,
         [quizId],
       );
-      return rows.map((row) => ({ ...row, anonymous: Boolean(Number(row.anonymous)) }));
+      return rows;
     },
   };
 }

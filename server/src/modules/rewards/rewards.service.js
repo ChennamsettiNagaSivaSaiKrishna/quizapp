@@ -1,4 +1,4 @@
-// What a student has earned and where they stand. Anonymous students are masked here, never in the browser.
+// What a student has earned and where they stand.
 import { HttpError } from '../../lib/httpError.js';
 import { fromJson, paging, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
@@ -56,18 +56,15 @@ export function rewardsService({ config, db, model, exams, attempts }) {
     });
   }
 
-  /** What other students may see of someone: an anonymous student is only a place and a score. */
+  /** What other students see of someone on a ranking. */
   function seenBy(viewerId, row, shown) {
-    const mine = row.id === viewerId;
-    if (row.anonymous && !mine) return { name: null, regId: null, year: null, avatar: null, badges: [], anonymous: true, me: false };
     return {
       name: row.name,
       regId: row.regId,
       year: row.year,
       avatar: fromJson(row.avatar) ?? null,
       badges: shown.get(row.id) ?? [],
-      anonymous: row.anonymous,
-      me: mine,
+      me: row.id === viewerId,
     };
   }
 
@@ -149,8 +146,8 @@ export function rewardsService({ config, db, model, exams, attempts }) {
     },
 
     /**
-     * The XP ranking as a student sees it: their section or their year, never everyone, with anonymous
-     * students masked. A student in no year has no ranking.
+     * The XP ranking as a student sees it: their section or their year, never everyone.
+     * A student in no year has no ranking.
      */
     async leaderboard(user, query) {
       const [xp, me] = await Promise.all([model.xp(user.id), model.person(user.id)]);
@@ -173,7 +170,7 @@ export function rewardsService({ config, db, model, exams, attempts }) {
       };
     },
 
-    /** Faculty see real names, can narrow by year, section or search, and take the whole list for a file. */
+    /** Faculty can narrow by year, section or search, and take the whole list for a file. */
     async standings(query) {
       const year = v.year(query?.year);
       const sectionId = v.optionalId(query?.section, 'Section');
@@ -184,7 +181,7 @@ export function rewardsService({ config, db, model, exams, attempts }) {
       return {
         items: rows.map((row) => ({
           id: row.id, rank: row.place, regId: row.regId, name: row.name, year: row.year, section: row.section ?? null, xp: row.xp, level: levelOf(row.xp).level, solved: row.solved,
-          avatar: fromJson(row.avatar) ?? null, badges: shown.get(row.id) ?? [], anonymous: row.anonymous,
+          avatar: fromJson(row.avatar) ?? null, badges: shown.get(row.id) ?? [],
         })),
         total,
         page: all ? 1 : page,
@@ -217,7 +214,7 @@ export function rewardsService({ config, db, model, exams, attempts }) {
       const marks = finished.filter((a) => Number(a.total) > 0).map((a) => Number(a.score) / Number(a.total));
       return {
         id: me.id, name: me.name, regId: me.regId, year: me.year, section: me.sectionId ? sectionLabel(me.sectionYear, me.section) : null,
-        team: me.team ?? null, avatar: fromJson(me.avatar) ?? null, anonymous: me.anonymous,
+        team: me.team ?? null, avatar: fromJson(me.avatar) ?? null,
         xp, ...levelOf(xp),
         rank: { section: await place(me.sectionId ? { sectionId: me.sectionId } : null), year: await place(me.year ? { year: me.year } : null) },
         streak: streaks(rows.map((row) => row.day), now),

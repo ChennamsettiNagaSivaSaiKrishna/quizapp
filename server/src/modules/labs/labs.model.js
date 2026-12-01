@@ -20,7 +20,7 @@ export function labsModel(db) {
                 (SELECT MAX(e.closes_at) FROM lab_extensions e WHERE e.lab_id = l.id) AS lastClose,
                 (SELECT COUNT(*) FROM users u WHERE ${LIVE_STUDENT} AND ${IN_LAB('l', 'u')}) AS students,
                 (SELECT COUNT(DISTINCT w.user_id) FROM lab_works w WHERE w.lab_id = l.id) AS sentBy,
-                (SELECT COUNT(*) FROM lab_works w WHERE w.lab_id = l.id AND w.problem_id IS NOT NULL AND w.status = 'sent') AS toCheck
+                (SELECT COUNT(*) FROM lab_works w WHERE w.lab_id = l.id AND w.status = 'sent') AS toCheck
            FROM labs l ${year ? 'WHERE l.year = ?' : ''}
           ORDER BY l.opens_at DESC, l.id DESC`,
         year ? [year] : [],
@@ -61,7 +61,7 @@ export function labsModel(db) {
     /** The lab's students, with their own closing time when they were given more. */
     async students(labId) {
       const [rows] = await db.execute(
-        `SELECT u.id, u.reg_id AS regId, u.name, u.section_id AS sectionId, s.name AS section, p.avatar, COALESCE(p.anonymous, 0) AS anonymous, e.closes_at AS ownClose
+        `SELECT u.id, u.reg_id AS regId, u.name, u.section_id AS sectionId, s.name AS section, p.avatar, e.closes_at AS ownClose
            FROM labs l JOIN users u ON ${LIVE_STUDENT} AND ${IN_LAB('l', 'u')}
            LEFT JOIN sections s ON s.id = u.section_id
            LEFT JOIN user_profiles p ON p.user_id = u.id
@@ -69,7 +69,7 @@ export function labsModel(db) {
           WHERE l.id = ? ORDER BY u.reg_id`,
         [labId],
       );
-      return rows.map((row) => ({ ...row, anonymous: Boolean(Number(row.anonymous)) }));
+      return rows;
     },
 
     /** The labs a student is in, newest first. */

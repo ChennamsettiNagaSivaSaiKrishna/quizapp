@@ -1229,14 +1229,15 @@ await check('home: level, streak, rank, what to do next, and recent scores', asy
   await shot(rewa, 'home');
 });
 
-await check('leaderboard: anonymous students are masked, your own row is marked, tabs switch', async () => {
+await check('leaderboard: everyone by name, your own row is marked, tabs switch', async () => {
   await rewa.goto(`${origin}/student/leaderboard`);
   const rows = rewa.locator('.rw-row');
   await rows.nth(2).waitFor();
-  assert.match(await rows.nth(0).innerText(), /Anonymous student[\s\S]*300 XP/);
+  // Hari once chose to hide their name; that choice is gone.
+  assert.match(await rows.nth(0).innerText(), /Hidden Hari[\s\S]*300 XP/);
   assert.match(await rows.nth(1).innerText(), /Equal Esha[\s\S]*150 XP/);
   assert.match(await rows.nth(2).innerText(), /Rewa Rewards \(you\)[\s\S]*15 XP/);
-  assert.equal(await rewa.getByText('Hidden Hari').count(), 0);
+  assert.equal(await rewa.getByText(/anonymous|hide your name/i).count(), 0);
   assert.equal(await rewa.getByRole('tab', { name: 'My year' }).getAttribute('aria-selected'), 'true');
   assert.equal(await rewa.getByRole('tab', { name: 'Everyone' }).count(), 0, 'students rank within their class only');
   await rows.nth(2).waitFor();
@@ -1321,7 +1322,8 @@ await check('faculty leaderboard: real names, search, year filter and three kind
   await page.goto(`${origin}/faculty/leaderboard`);
   const rows = page.locator('.rw-row');
   await rows.nth(2).waitFor();
-  assert.match(await rows.nth(0).innerText(), /Hidden Hari[\s\S]*anonymous to students/);
+  assert.match(await rows.nth(0).innerText(), /Hidden Hari/);
+  assert.equal(await page.getByText(/anonymous/i).count(), 0);
   await shot(page, 'standings');
   await page.getByLabel('Search by name or ID').fill('rewa');
   await page.getByText('1 student found').waitFor();
@@ -2919,7 +2921,7 @@ await check('faculty: teams, a student profile with XP by hand, test cases, and 
   await db.query("UPDATE settings SET value = 'false' WHERE name = 'custom_xp'");
 });
 
-await check('labs: a timed lab, uploads and extra work, the live board, marks, more time and the report', async () => {
+await check('labs: a timed lab, uploads and extra work, the live board, both review views, more time and the report', async () => {
   const page = await asFaculty(375);
   await page.goto(`${origin}/faculty/labs`);
   await page.getByRole('button', { name: 'New lab' }).click();
@@ -2947,7 +2949,7 @@ await check('labs: a timed lab, uploads and extra work, the live board, marks, m
   await sheet(student).locator('.cd-thumbs li').waitFor();
   await sheet(student).getByRole('button', { name: 'Send' }).click();
   await sheet(student).waitFor({ state: 'detached' });
-  await student.getByText('Sent, being checked').waitFor();
+  await student.getByText('Sent', { exact: true }).waitFor();
   await student.getByRole('tab', { name: /Extra/ }).click();
   await student.getByRole('button', { name: 'Add extra work' }).click();
   await sheet(student).locator('input[type=file]').setInputFiles(small);
@@ -2972,19 +2974,60 @@ await check('labs: a timed lab, uploads and extra work, the live board, marks, m
   await overflow(page);
   await shot(page, 'lab-status');
   await page.locator('.lb-table').getByRole('button', { name: 'Mohan Member' }).click();
-  await sheet(page).getByLabel('Marks for Sum of digits').fill('8');
-  await sheet(page).getByRole('button', { name: 'Give marks' }).click();
-  await sheet(page).getByText('8 / 10').waitFor();
-  await sheet(page).getByText('1 of 1').waitFor(); // still in the list it was opened from
-  await sheet(page).getByText('Also with a while loop', { exact: false }).waitFor();
+  // Student desk: that student, one screen.
+  await page.waitForURL(/\/faculty\/labs\?review=\d+&student=\d+$/);
+  assert.equal(await page.getByLabel('View').inputValue(), 'desk');
+  const sum = page.getByRole('region', { name: 'Sum of digits' });
+  await page.getByRole('img', { name: 'Mohan Member, Sum of digits, screenshot 1' }).waitFor();
+  await page.getByLabel('Other marks for Mohan Member, Sum of digits').fill('8');
+  await page.getByLabel('Other marks for Mohan Member, Sum of digits').press('Enter');
+  await sum.getByText('8 / 10').waitFor();
+  await page.getByLabel('Extra marks for Mohan Member, extra work 1').fill('4');
+  await page.getByLabel('Extra marks for Mohan Member, extra work 1').press('Enter');
+  await page.getByText('8 / 20 + 4 extra').waitFor();
   await overflow(page);
-  await shot(page, 'lab-review');
-  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  await shot(page, 'lab-desk-phone');
+  // Problem wall, from the same list of views, and the choice is remembered.
+  await page.getByLabel('View').selectOption({ label: 'Problem wall' });
+  const card = page.getByRole('article', { name: 'Mohan Member, Sum of digits' });
+  await card.getByRole('button', { name: 'Give 10 for Mohan Member, Sum of digits' }).click();
+  await card.getByText('10 / 10').waitFor();
+  await card.getByRole('button', { name: 'Give 5 for Mohan Member, Sum of digits' }).click();
+  await card.getByText('5 / 10').waitFor();
+  await page.getByRole('button', { name: /^Extra/ }).click();
+  await page.getByRole('article', { name: 'Mohan Member, extra work' }).getByText('4', { exact: true }).waitFor();
+  await overflow(page);
+  await shot(page, 'lab-wall-phone');
+  await page.reload();
+  assert.equal(await page.getByLabel('View').inputValue(), 'wall');
+
+  // On a laptop.
+  await board.goto(`${origin}/faculty/labs?review=${labId}`);
+  await board.getByLabel('Show').selectOption('all');
+  await board.getByRole('img', { name: /^Mohan Member, Sum of digits/ }).waitFor();
+  await overflow(board);
+  await shot(board, 'lab-desk');
+  await board.getByLabel('View').selectOption({ label: 'Problem wall' });
+  await board.getByRole('article', { name: 'Mohan Member, Sum of digits' }).waitFor();
+  await overflow(board);
+  await shot(board, 'lab-wall');
+  await board.goto(`${origin}/faculty/labs/${labId}/board`);
+
+  // The student sees that it was looked at, and no score anywhere.
+  await student.reload();
+  await student.getByRole('button', { name: 'Lab check · Loops' }).waitFor();
+  assert.doesNotMatch(await student.locator('main').innerText(), /\d+ \/ \d+|marks/i);
+  await student.getByRole('button', { name: 'Lab check · Loops' }).click();
+  await student.getByText('Checked', { exact: true }).waitFor();
+  assert.doesNotMatch(await student.locator('main').innerText(), /\d+ \/ \d+|marks/i);
+  await shot(student, 'lab-student-checked');
+
   // The board still counts problems, not marks.
   await board.reload();
   await board.locator('.lb-step.p1').getByText('1 of 2').waitFor();
-  assert.equal(await board.getByText('8 / 10').count(), 0);
+  assert.equal(await board.getByText('5 / 10').count(), 0);
 
+  await page.goto(`${origin}/faculty/labs/${labId}`);
   await page.getByRole('button', { name: 'More time' }).click();
   await sheet(page).getByRole('button', { name: 'Give more time' }).click();
   await page.getByText('The lab has more time').waitFor();
@@ -2993,8 +3036,7 @@ await check('labs: a timed lab, uploads and extra work, the live board, marks, m
 
   await page.goto(`${origin}/faculty/labs`);
   await page.getByRole('tab', { name: /^Review/ }).click();
-  await page.getByRole('button', { name: 'Marked' }).click();
-  await page.getByRole('button', { name: 'Mohan Member' }).waitFor();
+  await page.getByText('Nothing is waiting for marks here.', { exact: false }).waitFor();
   await page.getByRole('tab', { name: 'Labs' }).click();
   await page.getByRole('button', { name: 'Lab report' }).click();
   await sheet(page).getByLabel('Year').selectOption({ label: 'Year 2' });
@@ -3033,7 +3075,7 @@ await check('faculty download a backup, lose data, and get all of it back from t
   const original = readFileSync(lost);
   rmSync(lost);
   await page.reload();
-  await page.getByText(/missing on the server\. Put them back/).waitFor();
+  await page.getByText(/missing on the server, so a download made now will not have/).waitFor();
   await overflow(page);
   await shot(page, 'backup-missing');
   await page.getByRole('tab', { name: 'Upload' }).click();

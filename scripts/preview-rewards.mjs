@@ -30,7 +30,6 @@ export async function rewardsDemo(db, timeZone) {
         [ids.get(regId), badge, tier, tier]);
     }
   }
-  await db.execute('INSERT INTO user_profiles (user_id, anonymous) VALUES (?, 1) ON DUPLICATE KEY UPDATE anonymous = 1', [ids.get('22CS103')]);
 
   // The demo student: a current streak of 6 days, a best of 11, and days scattered over the year.
   const today = dayOf(new Date(), timeZone);

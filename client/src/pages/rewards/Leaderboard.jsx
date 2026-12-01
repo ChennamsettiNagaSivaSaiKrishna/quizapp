@@ -9,7 +9,7 @@ import { RankRow } from './RankRow.jsx';
 import { LoadMore, useRanked } from './useRanked.jsx';
 
 const row = (item, key) => (
-  <RankRow key={key} row={item} detail={`Level ${item.level} · ${plural(item.solved ?? 0, 'problem')} solved${item.me && item.anonymous ? ' · others see you as anonymous' : ''}`} points={`${item.xp.toLocaleString('en-IN')} XP`} />
+  <RankRow key={key} row={item} detail={`Level ${item.level} · ${plural(item.solved ?? 0, 'problem')} solved`} points={`${item.xp.toLocaleString('en-IN')} XP`} />
 );
 
 const number = (value) => value.toLocaleString('en-IN');
@@ -97,7 +97,6 @@ export function Leaderboard() {
             {!listed && row(data.me, 'me')}
           </ul>
           <LoadMore hasMore={hasMore} more={more} shown={data.items.length} />
-          <p className="ex-note">You can hide your name in My profile.</p>
         </>
       )}
     </>

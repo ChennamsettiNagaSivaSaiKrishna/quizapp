@@ -463,6 +463,7 @@ describe('backup and restore', () => {
     const res = await faculty.get('/api/backup');
     assert.equal(res.status, 200);
     assert.equal(res.body.counts.find((item) => item.key === 'teams').now, 1);
+    for (const key of ['labs', 'labWorks']) assert.ok(res.body.counts.find((item) => item.key === key).now >= 1, key);
     assert.ok(res.body.files >= 3);
     await download(faculty);
     for (let i = 0; i < 20; i += 1) {

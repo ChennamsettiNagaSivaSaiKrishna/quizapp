@@ -3,24 +3,27 @@ import { fileName } from '../../lib/download.js';
 import { toExcel, toPdf, toWord } from '../../lib/tables.js';
 
 const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+/** Extra marks: blank without extra work, and says what is still to be marked. */
+const extraCell = (mine) => (!mine?.extras ? '' : !mine.extraWaiting ? mine.extraMarks : mine.extraWaiting === mine.extras ? 'Not marked' : `${mine.extraMarks} (${mine.extraWaiting} not marked)`);
+const total = (mine) => (mine?.total ?? 0) + (mine?.extraMarks ?? 0);
 /** A problem's cell: marks, or what is still to happen. */
 const cell = (value) => (value === undefined ? '' : value === 'sent' ? 'Not marked' : value === 'back' ? 'Sent back' : value);
 
 export function rows(data, tillNow) {
   if (!tillNow) {
     const [lab] = data.labs;
-    const head = ['Roll no', 'Student', 'Section', ...lab.problems.map((p, i) => `${i + 1}. ${p.title} (${p.marks})`), 'Extra work', `Total (${lab.max})`];
+    const head = ['Roll no', 'Student', 'Section', ...lab.problems.map((p, i) => `${i + 1}. ${p.title} (${p.marks})`), 'Extra marks', `Total (${lab.max})`];
     const body = data.students.map((s) => {
       const mine = s.labs[lab.id];
       if (mine?.absent) return [s.regId, s.name, s.section ?? '', ...lab.problems.map(() => ''), '', 'Absent'];
-      return [s.regId, s.name, s.section ?? '', ...lab.problems.map((p) => cell(mine?.marks[p.id])), mine?.extras ?? 0, mine?.total ?? 0];
+      return [s.regId, s.name, s.section ?? '', ...lab.problems.map((p) => cell(mine?.marks[p.id])), extraCell(mine), total(mine)];
     });
     return { title: lab.title, head, body };
   }
   const max = data.labs.reduce((sum, l) => sum + l.max, 0);
   const head = ['Roll no', 'Student', 'Section', ...data.labs.map((l) => `${l.title} (${l.max})`), `Total (${max})`, 'Labs absent'];
   const body = data.students.map((s) => {
-    let total = 0;
+    let sum = 0;
     let absent = 0;
     const cells = data.labs.map((l) => {
       const mine = s.labs[l.id];
@@ -29,10 +32,10 @@ export function rows(data, tillNow) {
         absent += 1;
         return 'Absent';
       }
-      total += mine.total;
-      return mine.waiting ? `${mine.total} (${mine.waiting} not marked)` : mine.total;
+      sum += total(mine);
+      return mine.waiting ? `${total(mine)} (${mine.waiting} not marked)` : total(mine);
     });
-    return [s.regId, s.name, s.section ?? '', ...cells, total, absent];
+    return [s.regId, s.name, s.section ?? '', ...cells, sum, absent];
   });
   return { title: 'Labs till now', head, body };
 }
